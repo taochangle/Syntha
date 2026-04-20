@@ -1,0 +1,28 @@
+{
+  "nav": {
+    "create": "Create Task",
+    "board": "Board",
+    "gallery": "Gallery",
+    "settings": "Settings"
+  },
+  "create": {
+    "title": "Create New Task",
+    "subtitle": "Compose your video story and let AI handle the rest.",
+    "caption": "Video Caption / Subtitles",
+    "caption_placeholder": "What is your video about? This text will be converted to audio.",
+    "prompt": "Visual Prompt (ComfyUI)",
+    "prompt_placeholder": "Describe the cinematic style, lighting, and composition...",
+    "voice": "Reference Voice Tone",
+    "submit": "Generate & Publish",
+    "submitting": "Orchestrating AI Nodes...",
+    "console_title": "SYSTEM_LOG :: LIVE",
+    "ready_msg": "Submit to start the multi-agent AI pipeline."
+  },
+  "common": {
+    "light": "Light Mode",
+    "dark": "Dark Mode",
+    "lang": "Language",
+    "zh": "中文",
+    "en": "English"
+  }
+}

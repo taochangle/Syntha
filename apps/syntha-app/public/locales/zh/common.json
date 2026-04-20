@@ -1,0 +1,28 @@
+{
+  "nav": {
+    "create": "新建任务",
+    "board": "任务看板",
+    "gallery": "资产图库",
+    "settings": "设置"
+  },
+  "create": {
+    "title": "新建自动化任务",
+    "subtitle": "构思您的视频故事，剩下的交给 AI。",
+    "caption": "视频文案 / 字幕",
+    "caption_placeholder": "视频讲了什么？此文本将转换为音频。",
+    "prompt": "画面 Prompt (ComfyUI)",
+    "prompt_placeholder": "描述电影风格、光影和构图...",
+    "voice": "参考音色",
+    "submit": "启动自动化工作流",
+    "submitting": "正在调度 AI 节点...",
+    "console_title": "系统日志 :: 实时",
+    "ready_msg": "提交表单后将在此处实时显示进度"
+  },
+  "common": {
+    "light": "浅色模式",
+    "dark": "深色模式",
+    "lang": "语言",
+    "zh": "中文",
+    "en": "English"
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "name": "syntha-app",
+  "private": true,
+  "sideEffects": false,
+  "type": "module",
+  "scripts": {
+    "dev": "remix dev --manual",
+    "build": "remix build",
+    "start": "remix-serve ./build/server/index.js",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.6.0",
+    "@prisma/adapter-libsql": "^5.12.1",
+    "@prisma/client": "^5.22.0",
+    "@prisma/config": "^7.7.0",
+    "@remix-run/node": "^2.9.1",
+    "@remix-run/react": "^2.9.1",
+    "@remix-run/serve": "^2.9.1",
+    "axios": "^1.6.8",
+    "clsx": "^2.1.1",
+    "dotenv": "^16.4.5",
+    "fluent-ffmpeg": "^2.1.2",
+    "i18next": "^23.16.8",
+    "i18next-browser-languagedetector": "^8.2.1",
+    "i18next-fs-backend": "^2.6.4",
+    "i18next-http-backend": "^3.0.5",
+    "isbot": "^4.1.0",
+    "lucide-react": "^1.8.0",
+    "playwright": "^1.43.1",
+    "prisma": "^5.22.0",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "react-i18next": "^14.1.3",
+    "remix-i18next": "^6.1.0",
+    "remix-utils": "^7.5.0",
+    "tailwind-merge": "^3.5.0"
+  },
+  "devDependencies": {
+    "@remix-run/dev": "^2.9.1",
+    "@types/react": "^18.2.20",
+    "@types/react-dom": "^18.2.7",
+    "autoprefixer": "^10.5.0",
+    "postcss": "^8.5.10",
+    "tailwindcss": "^3.4.19",
+    "typescript": "^5.4.4",
+    "vite": "^5.1.0",
+    "vite-tsconfig-paths": "^4.3.2"
+  }
+}

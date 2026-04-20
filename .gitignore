@@ -1,0 +1,16 @@
+node_modules
+.DS_Store
+dist
+build
+.cache
+.env
+*.db
+*.db-journal
+/apps/syntha-app/public/build
+/apps/syntha-app/.cache
+/apps/syntha-app/build
+/apps/syntha-app/prisma/dev.db
+/apps/ai-services/f5-tts-api/.venv
+/apps/ai-services/f5-tts-api/__pycache__
+assets/outputs
+assets/sessions

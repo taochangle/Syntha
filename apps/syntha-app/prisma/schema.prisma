@@ -1,0 +1,32 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model Task {
+  id              String   @id @default(cuid())
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  title           String   
+  imagePrompt     String   
+  voiceRefPath    String   
+  status          String   @default("PENDING") 
+  progress        Int      @default(0)         
+  errorMessage    String?
+  assets          Asset[]
+  publishStatus   String?  
+  publishUrl      String?  
+}
+
+model Asset {
+  id        String   @id @default(cuid())
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id])
+  type      String   
+  filePath  String   
+  createdAt DateTime @default(now())
+}

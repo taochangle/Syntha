@@ -1,0 +1,20 @@
+[project]
+name = "f5-tts-api"
+version = "0.1.0"
+description = "FastAPI wrapper for F5-TTS using uv"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.100.0",
+    "uvicorn>=0.22.0",
+    "pydantic>=2.0.0",
+    "torch",
+    "torchaudio",
+    "python-multipart",
+]
+
+[tool.uv]
+dev-dependencies = [
+    "pytest>=7.0.0",
+    "httpx>=0.24.0",
+]
