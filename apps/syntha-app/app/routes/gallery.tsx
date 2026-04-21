@@ -1,142 +1,116 @@
-import { json } from "@remix-run/node";
-import { useLoaderData } from "@remix-run/react";
-import { PrismaClient } from "@prisma/client";
+import { useState } from "react";
+import { json, type ActionFunctionArgs } from "@remix-run/node";
+import { useLoaderData, useFetcher } from "@remix-run/react";
 import { 
   Play, 
   Download, 
   Share2, 
-  Clock, 
   FileVideo,
-  MoreVertical,
-  Search,
-  Filter
+  X,
+  Send,
+  Users,
 } from "lucide-react";
 import { cn } from "~/utils/ui";
+import { prisma } from "~/services/db.server";
+import { useTranslation } from "react-i18next";
 
 export async function loader() {
-  const prisma = new PrismaClient();
-  // 只查询已完成且有资产的任务
-  const tasks = await prisma.task.findMany({
-    where: { status: "COMPLETED" },
-    include: { assets: true },
-    orderBy: { createdAt: "desc" },
-  });
-  return json({ tasks });
+  const [tasks, accounts] = await Promise.all([
+    prisma.task.findMany({
+      where: { status: "COMPLETED" },
+      include: { assets: true, publishRecords: { include: { account: true } } },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.socialAccount.findMany({ where: { isActive: true } })
+  ]);
+  return json({ tasks, accounts });
 }
 
 export default function Gallery() {
-  const { tasks } = useLoaderData<typeof loader>();
+  const { t } = useTranslation();
+  const { tasks, accounts } = useLoaderData<typeof loader>();
+  const [previewVideo, setPreviewVideo] = useState<string | null>(null);
 
   return (
-    <div className="space-y-10">
-      {/* Header with Search/Filter */}
-      <header className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div>
-          <h2 className="text-3xl font-black tracking-tight flex items-center gap-3">
-            <FileVideo className="text-orange-500 w-8 h-8" />
-            Media Gallery
-          </h2>
-          <p className="text-slate-500 mt-2 font-medium">Explore and manage your AI-generated masterpieces.</p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <div className="relative group">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-blue-500 transition-colors" />
-            <input 
-              type="text" 
-              placeholder="Search content..." 
-              className="pl-10 pr-4 py-2.5 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-sm focus:ring-4 focus:ring-blue-500/10 outline-none w-64 transition-all"
-            />
-          </div>
-          <button className="p-2.5 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors">
-            <Filter className="w-5 h-5 text-slate-500" />
-          </button>
-        </div>
+    <div className="space-y-12">
+      <header>
+        <h2 className="text-4xl font-black tracking-tight flex items-center gap-4 text-slate-800 dark:text-white">
+          <FileVideo className="text-orange-500 w-10 h-10" />
+          {t("gallery.title")}
+        </h2>
+        <p className="text-slate-500 mt-2 font-medium">{t("gallery.subtitle")}</p>
       </header>
 
-      {/* Grid Layout */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-8">
-        {tasks.length === 0 && (
-          <div className="col-span-full py-20 bg-slate-50 dark:bg-slate-900/50 border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-3xl text-center">
-            <div className="w-16 h-16 bg-slate-100 dark:bg-slate-800 rounded-full flex items-center justify-center mx-auto mb-4">
-               <FileVideo className="w-8 h-8 text-slate-400" />
-            </div>
-            <p className="text-slate-500 font-bold">No generated assets found yet.</p>
-            <p className="text-slate-400 text-xs mt-1">Complete your first task to see results here.</p>
-          </div>
-        )}
+      {tasks.length === 0 && (
+        <div className="py-32 bg-slate-50/50 dark:bg-slate-900/20 border-2 border-dashed border-slate-200 dark:border-white/5 rounded-[3rem] text-center">
+           <p className="text-slate-500 font-bold">{t("gallery.no_assets")}</p>
+        </div>
+      )}
 
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-10">
         {tasks.map((task) => {
           const videoAsset = task.assets.find(a => a.type === "VIDEO");
           const imageAsset = task.assets.find(a => a.type === "IMAGE");
           
           return (
-            <div key={task.id} className="group bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl overflow-hidden shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300">
-              {/* Thumbnail Area */}
-              <div className="relative aspect-[9/16] bg-slate-950 overflow-hidden">
+            <div key={task.id} className="group bg-white/60 dark:bg-slate-900/40 backdrop-blur-xl border border-slate-200 dark:border-white/5 rounded-[2.5rem] overflow-hidden shadow-2xl transition-all hover:translate-y-[-4px]">
+              {/* Thumbnail with Play Trigger */}
+              <div 
+                className="relative aspect-[9/16] bg-slate-950 cursor-pointer overflow-hidden"
+                onClick={() => videoAsset && setPreviewVideo(videoAsset.filePath)}
+              >
                 {imageAsset ? (
-                   <img 
-                    src={`https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=2564&auto=format&fit=crop`} // 模拟封面，真实场景建议用本地资源路由
+                  <img 
+                    src={`/resources/asset?path=${encodeURIComponent(imageAsset.filePath)}`}
+                    className="w-full h-full object-cover opacity-60 group-hover:opacity-80 transition-all duration-700 group-hover:scale-110"
                     alt={task.title}
-                    className="w-full h-full object-cover opacity-80 group-hover:opacity-100 group-hover:scale-105 transition-all duration-500"
-                   />
+                  />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center text-slate-700">
-                    <FileVideo className="w-12 h-12 opacity-20" />
-                  </div>
+                  <div className="w-full h-full flex items-center justify-center"><FileVideo className="w-12 h-12 text-slate-800" /></div>
                 )}
-                
-                {/* Overlay Play Button */}
-                <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                   <div className="w-16 h-16 bg-white/20 backdrop-blur-md border border-white/30 rounded-full flex items-center justify-center shadow-2xl scale-75 group-hover:scale-100 transition-transform">
-                      <Play className="w-6 h-6 text-white fill-current ml-1" />
-                   </div>
-                </div>
-
-                <div className="absolute top-4 left-4">
-                  <span className="px-3 py-1 bg-black/40 backdrop-blur-md border border-white/10 text-[10px] font-black text-white rounded-full uppercase tracking-widest">
-                    Vertical HD
-                  </span>
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <div className="w-20 h-20 bg-white/10 backdrop-blur-xl border border-white/20 rounded-full flex items-center justify-center shadow-2xl scale-90 group-hover:scale-100 transition-transform duration-500">
+                    <Play className="w-8 h-8 text-white fill-current ml-1" />
+                  </div>
                 </div>
               </div>
 
-              {/* Content Area */}
-              <div className="p-6 space-y-4">
-                <div className="flex justify-between items-start gap-4">
-                  <h3 className="font-bold text-sm leading-snug line-clamp-2 text-slate-800 dark:text-slate-200">
-                    {task.title}
-                  </h3>
-                  <button className="text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors">
-                    <MoreVertical className="w-5 h-5" />
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-3 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                  <div className="flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5 text-blue-500" />
-                    {new Date(task.createdAt).toLocaleDateString()}
-                  </div>
-                  <span className="w-1 h-1 bg-slate-300 rounded-full" />
-                  <div className="flex items-center gap-1.5">
-                    <Share2 className="w-3.5 h-3.5 text-emerald-500" />
-                    Published
-                  </div>
-                </div>
-
-                <div className="pt-2 flex gap-2">
-                  <button className="flex-1 py-2.5 bg-slate-900 dark:bg-white text-white dark:text-slate-900 rounded-xl text-[10px] font-black uppercase tracking-widest hover:opacity-90 transition-opacity flex items-center justify-center gap-2">
-                    <Download className="w-3.5 h-3.5" />
-                    Download
-                  </button>
-                  <button className="p-2.5 border border-slate-200 dark:border-slate-800 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
-                    <Share2 className="w-4 h-4 text-slate-600" />
-                  </button>
+              <div className="p-8 space-y-6">
+                <h3 className="text-lg font-black leading-tight line-clamp-2">{task.title}</h3>
+                <div className="flex gap-3">
+                   <button className="flex-1 py-4 bg-slate-100 dark:bg-white/5 rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-slate-200 transition-colors flex items-center justify-center gap-2">
+                      <Download className="w-4 h-4" /> Download
+                   </button>
+                   <button className="p-4 bg-blue-600 hover:bg-blue-500 text-white rounded-2xl transition-all shadow-lg shadow-blue-500/20">
+                      <Share2 className="w-5 h-5" />
+                   </button>
                 </div>
               </div>
             </div>
           );
         })}
       </div>
+
+      {/* Video Preview Modal */}
+      {previewVideo && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-6 md:p-20">
+          <div className="absolute inset-0 bg-slate-950/90 backdrop-blur-xl" onClick={() => setPreviewVideo(null)} />
+          <div className="relative w-full max-w-sm aspect-[9/16] bg-black rounded-[3rem] overflow-hidden shadow-2xl border border-white/10 animate-in zoom-in-95 duration-300">
+            <button 
+              onClick={() => setPreviewVideo(null)}
+              className="absolute top-8 right-8 z-10 p-3 bg-black/50 backdrop-blur-xl border border-white/10 rounded-full text-white hover:bg-white/10 transition-colors"
+            >
+              <X className="w-6 h-6" />
+            </button>
+            <video 
+              src={`/resources/asset?path=${encodeURIComponent(previewVideo)}`}
+              className="w-full h-full object-contain"
+              controls
+              autoPlay
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

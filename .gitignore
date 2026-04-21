@@ -14,3 +14,4 @@ build
 /apps/ai-services/f5-tts-api/__pycache__
 assets/outputs
 assets/sessions
+logs

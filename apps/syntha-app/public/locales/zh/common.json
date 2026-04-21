@@ -1,9 +1,9 @@
 {
   "nav": {
-    "create": "新建任务",
-    "board": "任务看板",
-    "gallery": "资产图库",
-    "settings": "设置"
+    "create": "任务合成",
+    "board": "实时看板",
+    "gallery": "分发中心",
+    "settings": "引擎设置"
   },
   "create": {
     "title": "新建自动化任务",
@@ -12,17 +12,46 @@
     "caption_placeholder": "视频讲了什么？此文本将转换为音频。",
     "prompt": "画面 Prompt (ComfyUI)",
     "prompt_placeholder": "描述电影风格、光影和构图...",
-    "voice": "参考音色",
-    "submit": "启动自动化工作流",
+    "voice": "配音设置",
+    "step_next": "下一步",
+    "step_prev": "上一步",
+    "step_1": "构思文案",
+    "step_2": "配置声音",
+    "step_3": "确认合成",
+    "gender": "性别",
+    "lang_select": "播报语言",
+    "male": "男声",
+    "female": "女声",
+    "submit": "合成",
     "submitting": "正在调度 AI 节点...",
     "console_title": "系统日志 :: 实时",
     "ready_msg": "提交表单后将在此处实时显示进度"
   },
+  "gallery": {
+    "title": "资产分发中心",
+    "subtitle": "预览已完成的资产并将其部署到社交渠道。",
+    "publish_now": "立即发布",
+    "cancel": "取消发布",
+    "select_dest": "选择发布目标",
+    "distributed": "已发布",
+    "no_assets": "暂无已完成的资产"
+  },
+  "settings": {
+    "title": "系统配置",
+    "subtitle": "配置本地 AI 节点和服务端点地址。",
+    "comfy_title": "ComfyUI 终端地址",
+    "comfy_desc": "图像生成引擎",
+    "tts_title": "Edge-TTS 云端接口",
+    "tts_desc": "微软官方在线语音引擎",
+    "deploy": "同步配置",
+    "syncing": "正在同步..."
+  },
   "common": {
     "light": "浅色模式",
     "dark": "深色模式",
-    "lang": "语言",
+    "lang": "语言切换",
     "zh": "中文",
-    "en": "English"
+    "en": "English",
+    "engine_nodes": "引擎节点状态"
   }
 }

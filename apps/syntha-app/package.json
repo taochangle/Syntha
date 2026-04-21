@@ -10,6 +10,8 @@
     "typecheck": "tsc"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1033.0",
+    "@aws-sdk/lib-storage": "^3.1033.0",
     "@libsql/client": "^0.6.0",
     "@prisma/adapter-libsql": "^5.12.1",
     "@prisma/client": "^5.22.0",
@@ -34,12 +36,15 @@
     "react-i18next": "^14.1.3",
     "remix-i18next": "^6.1.0",
     "remix-utils": "^7.5.0",
-    "tailwind-merge": "^3.5.0"
+    "tailwind-merge": "^3.5.0",
+    "uuid": "^14.0.0",
+    "ws": "^8.20.0"
   },
   "devDependencies": {
     "@remix-run/dev": "^2.9.1",
     "@types/react": "^18.2.20",
     "@types/react-dom": "^18.2.7",
+    "@types/uuid": "^10.0.0",
     "autoprefixer": "^10.5.0",
     "postcss": "^8.5.10",
     "tailwindcss": "^3.4.19",

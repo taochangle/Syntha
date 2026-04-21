@@ -17,6 +17,10 @@ export default defineConfig({
     }),
     tsconfigPaths(),
   ],
+  server: {
+    port: 8102,
+    strictPort: true,
+  },
   ssr: {
     noExternal: [
       "remix-i18next", 

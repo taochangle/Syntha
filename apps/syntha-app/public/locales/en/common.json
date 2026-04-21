@@ -1,28 +1,48 @@
 {
   "nav": {
-    "create": "Create Task",
-    "board": "Board",
-    "gallery": "Gallery",
+    "create": "Generation",
+    "board": "Live Board",
+    "gallery": "Distribution",
     "settings": "Settings"
   },
   "create": {
-    "title": "Create New Task",
+    "title": "New Automation Task",
     "subtitle": "Compose your video story and let AI handle the rest.",
     "caption": "Video Caption / Subtitles",
     "caption_placeholder": "What is your video about? This text will be converted to audio.",
     "prompt": "Visual Prompt (ComfyUI)",
     "prompt_placeholder": "Describe the cinematic style, lighting, and composition...",
-    "voice": "Reference Voice Tone",
-    "submit": "Generate & Publish",
-    "submitting": "Orchestrating AI Nodes...",
+    "voice": "Reference Voice",
+    "submit": "Synthesis",
+    "submitting": "Orchestrating...",
     "console_title": "SYSTEM_LOG :: LIVE",
     "ready_msg": "Submit to start the multi-agent AI pipeline."
   },
+  "gallery": {
+    "title": "Distribution Hub",
+    "subtitle": "Preview finished assets and deploy to social channels.",
+    "publish_now": "Publish Now",
+    "cancel": "Cancel",
+    "select_dest": "Select Destination",
+    "distributed": "DISTRIBUTED",
+    "no_assets": "No generated assets found"
+  },
+  "settings": {
+    "title": "Engine Settings",
+    "subtitle": "Configure your local AI nodes and service endpoints.",
+    "comfy_title": "ComfyUI Endpoint",
+    "comfy_desc": "Image Generation Engine",
+    "tts_title": "F5-TTS API",
+    "tts_desc": "Voice Synthesis Engine",
+    "deploy": "Deploy Config",
+    "syncing": "Synchronizing..."
+  },
   "common": {
-    "light": "Light Mode",
-    "dark": "Dark Mode",
+    "light": "Light",
+    "dark": "Dark",
     "lang": "Language",
     "zh": "中文",
-    "en": "English"
+    "en": "English",
+    "engine_nodes": "Engine Nodes"
   }
 }

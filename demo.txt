@@ -1,0 +1,28 @@
+
+  Demo 1：科幻赛博风 (视觉大片测试)
+   * 视频文案 (Caption)：
+      “在这个霓虹闪烁的未来，人类与AI的界限早已模糊。每一次数据的跳动，都是灵魂深处的共鸣。欢迎来到，新世界。”
+   * 生图提示词 (Visual Prompt)：
+      Cinematic portrait of a futuristic cyborg girl with neon glowing circuits on her face, cyberpunk city background with rainy night atmosphere, bokeh street lights, 8k resolution, photorealistic, intricate details,
+  hyper-realistic skin texture, teal and orange lighting.
+   * 推荐音色：Narrator (Deep) 或 Soft Male
+
+  ---
+
+  Demo 2：极简日系治愈风 (温馨生活测试)
+   * 视频文案 (Caption)：
+      “午后的阳光透过窗帘，洒在刚煮好的咖啡上。生活不需要太多的仪式感，简简单单，便是最好的时光。今天，你微笑了吗？”
+   * 生图提示词 (Visual Prompt)：
+      Cozy minimalist Japanese apartment interior, sunbeams through thin curtains, a steaming cup of latte on a wooden table beside a stack of books, soft warm lighting, peaceful atmosphere, high-quality digital
+  photography, 4k, Fujifilm aesthetic, cream and light wood tones.
+   * 推荐音色：Energetic Female
+
+  ---
+
+  Demo 3：二次元动漫风 (风格化测试)
+   * 视频文案 (Caption)：
+      “只要心怀梦想，星辰大海也不过是咫尺之遥。出发吧，目标是那片未知的远方！我们的冒险，才刚刚开始！”
+   * 生图提示词 (Visual Prompt)：
+      Makoto Shinkai style anime art, a student standing on a grassy hill looking at a magnificent starry galaxy sky, shooting stars, vibrant colors, emotional atmosphere, high resolution, detailed clouds, purple and blue
+  gradient sky.
+   * 推荐音色：Energetic Female

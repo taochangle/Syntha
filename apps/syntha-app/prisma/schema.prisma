@@ -4,7 +4,7 @@ generator client {
 
 datasource db {
   provider = "sqlite"
-  url      = "file:./dev.db"
+  url      = "file:../../../dev.db"
 }
 
 model Task {
@@ -14,19 +14,58 @@ model Task {
   title           String   
   imagePrompt     String   
   voiceRefPath    String   
-  status          String   @default("PENDING") 
+  status          String   @default("PENDING") // PENDING, IMAGE_GEN, AUDIO_GEN, VIDEO_SYNTH, COMPLETED, FAILED
   progress        Int      @default(0)         
   errorMessage    String?
   assets          Asset[]
-  publishStatus   String?  
-  publishUrl      String?  
+  publishRecords  PublishRecord[]
 }
 
 model Asset {
   id        String   @id @default(cuid())
   taskId    String
   task      Task     @relation(fields: [taskId], references: [id])
-  type      String   
+  type      String   // IMAGE, AUDIO, VIDEO
   filePath  String   
   createdAt DateTime @default(now())
+}
+
+model SocialAccount {
+  id             String   @id @default(cuid())
+  platform       String   // douyin, xiaohongshu
+  accountName    String?
+  avatar         String?
+  sessionPath    String   // 存储 cookies 的 JSON 路径
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  publishRecords PublishRecord[]
+}
+
+model PublishRecord {
+  id              String   @id @default(cuid())
+  taskId          String
+  task            Task     @relation(fields: [taskId], references: [id])
+  accountId       String
+  account         SocialAccount @relation(fields: [accountId], references: [id])
+  status          String   // PENDING, SUCCESS, FAILED
+  publishUrl      String?
+  errorMessage    String?
+  createdAt       DateTime @default(now())
+}
+
+model Vocal {
+  id          String   @id // 存储音色唯一 ID，如 zh-CN-XiaoxiaoNeural
+  label       String   // 友好名称
+  gender      String   // Male / Female
+  lang        String   // zh-CN, en-US 等
+  desc        String?  // 描述
+  updatedAt   DateTime @updatedAt
+}
+
+model SystemConfig {
+  id        String   @id @default("global")
+  comfyUrl  String   @default("http://127.0.0.1:8200")
+  ttsUrl    String   @default("http://127.0.0.1:8100")
+  llmUrl    String   @default("http://127.0.0.1:8101")
+  updatedAt DateTime @updatedAt
 }

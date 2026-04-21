@@ -1,266 +1,264 @@
-import { useState, useRef } from "react";
-import { json, type ActionFunctionArgs } from "@remix-run/node";
-import { useFetcher } from "@remix-run/react";
-import { PrismaClient } from "@prisma/client";
+import { useState, useRef, useEffect, useMemo } from "react";
+import { json, type ActionFunctionArgs, type LoaderFunctionArgs } from "@remix-run/node";
+import { useLoaderData, useFetcher, useNavigate } from "@remix-run/react";
 import { TaskCoordinator } from "~/services/coordinator.server";
+import { prisma } from "~/services/db.server";
 import { 
   Type, 
   Image as ImageIcon, 
   Mic, 
-  Send, 
   Terminal,
   Info,
-  ChevronRight,
-  PlusCircle,
   Play,
   Pause,
-  Check
+  Check,
+  Zap,
+  Maximize2,
+  ChevronRight,
+  ChevronLeft,
+  Settings2,
+  Sparkles,
+  MapPin,
+  RefreshCw,
+  Globe2,
+  ChevronDown,
+  Wand2,
+  Loader2,
+  CheckCircle2
 } from "lucide-react";
 import { cn } from "~/utils/ui";
 import { useTranslation } from "react-i18next";
+import axios from "axios";
+
+export async function loader() {
+  const vocals = await prisma.vocal.findMany({ orderBy: { label: "asc" } });
+  return json({ vocals });
+}
 
 export async function action({ request }: ActionFunctionArgs) {
   const formData = await request.formData();
+  const intent = formData.get("intent");
+
+  if (intent === "aiOptimize") {
+    const text = formData.get("text") as string;
+    const type = formData.get("type"); 
+    const endpoint = type === "vocal" ? "optimize_vocal" : "generate_prompt";
+    
+    const config = await prisma.systemConfig.findUnique({ where: { id: 'global' } });
+    const llmApi = config?.llmUrl || process.env.LLM_API || "http://127.0.0.1:8101";
+    
+    try {
+      const res = await axios.post(`${llmApi}/${endpoint}`, { content: text });
+      return json({ success: true, result: res.data.optimized_text || res.data.prompt, type: "AI" });
+    } catch (e: any) {
+      return json({ success: false, error: e.message }, { status: 500 });
+    }
+  }
+
   const title = formData.get("title") as string;
-  const imagePrompt = formData.get("imagePrompt") as string;
-  const voiceRefPath = formData.get("voiceRefPath") as string;
+  let imagePrompt = formData.get("imagePrompt") as string;
+  const voice = formData.get("voice") as string;
+  const resolution = formData.get("resolution") as string;
 
-  const prisma = new PrismaClient();
-  const task = await prisma.task.create({
-    data: { title, imagePrompt, voiceRefPath, status: "PENDING", progress: 0 }
-  });
+  if (!title || !imagePrompt) return json({ success: false }, { status: 400 });
 
+  imagePrompt = `${imagePrompt} RES:${resolution}`;
+  const task = await prisma.task.create({ data: { title, imagePrompt, voiceRefPath: voice, status: "PENDING", progress: 0 } });
   const coordinator = new TaskCoordinator();
   coordinator.runTask(task.id);
-
-  return json({ success: true, taskId: task.id });
+  return json({ success: true, taskId: task.id, type: "TASK" });
 }
 
 export default function CreateTask() {
   const { t } = useTranslation();
-  const fetcher = useFetcher();
+  const { vocals } = useLoaderData<typeof loader>();
+  const fetcher = useFetcher<any>();
+  const navigate = useNavigate();
+  
+  const [step, setStep] = useState(1);
   const [caption, setCaption] = useState("");
-  const isSubmitting = fetcher.state !== "idle";
+  const [imagePrompt, setImagePrompt] = useState("");
+  const [resolution, setResolution] = useState("720x1280");
+  const [selectedLang, setSelectedLang] = useState("zh");
+  const [selectedGender, setSelectedGender] = useState("Female");
+  const [selectedRegion, setSelectedRegion] = useState("All");
+  const [selectedVoice, setSelectedVoice] = useState("");
 
-  // 音色试听状态
-  const [selectedVoice, setSelectedVoice] = useState("/Volumes/970EVO/WebProject/Syntha/assets/voice_refs/default.wav");
-  const [playingVoice, setPlayingVoice] = useState<string | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  // --- Persistence Logic ---
+  useEffect(() => {
+    const savedCaption = localStorage.getItem("syntha-draft-caption");
+    const savedPrompt = localStorage.getItem("syntha-draft-prompt");
+    if (savedCaption) setCaption(savedCaption);
+    if (savedPrompt) setImagePrompt(savedPrompt);
+  }, []);
 
-  const voiceOptions = [
-    { id: "soft_male", label: "Default Male (Soft)", path: "/Volumes/970EVO/WebProject/Syntha/assets/voice_refs/default.wav" },
-    { id: "female_act", label: "Energetic Female", path: "/Volumes/970EVO/WebProject/Syntha/assets/voice_refs/energetic_female.wav" },
-    { id: "deep_narrator", label: "Narrator (Deep)", path: "/Volumes/970EVO/WebProject/Syntha/assets/voice_refs/narrator.wav" },
+  useEffect(() => {
+    localStorage.setItem("syntha-draft-caption", caption);
+  }, [caption]);
+
+  useEffect(() => {
+    localStorage.setItem("syntha-draft-prompt", imagePrompt);
+  }, [imagePrompt]);
+
+  const isSubmitting = fetcher.state !== "idle" && fetcher.formData?.get("intent") !== "aiOptimize";
+  const isAIOptimizing = fetcher.state !== "idle" && fetcher.formData?.get("intent") === "aiOptimize";
+
+  useEffect(() => {
+    if (fetcher.data?.success && fetcher.data?.type === "TASK") {
+      setTimeout(() => navigate("/board"), 800);
+    }
+    if (fetcher.data?.success && fetcher.data?.type === "AI") {
+       if (fetcher.formData?.get("type") === "vocal") setCaption(fetcher.data.result);
+       else setImagePrompt(fetcher.data.result);
+    }
+  }, [fetcher.data, navigate, fetcher.formData]);
+
+  // 分辨率预设
+  const resOptions = [
+    { label: "720 x 1280", value: "720x1280", ratio: "9:16", desc: "Mobile Std" },
+    { label: "1080 x 1920", value: "1080x1920", ratio: "9:16", desc: "Mobile HD" },
+    { label: "1280 x 720", value: "1280x720", ratio: "16:9", desc: "PC Std" },
+    { label: "1920 x 1080", value: "1920x1080", ratio: "16:9", desc: "PC HD" },
+    { label: "512 x 512", value: "512x512", ratio: "1:1", desc: "Fast" },
+    { label: "1024 x 1024", value: "1024x1024", ratio: "1:1", desc: "Detailed" },
   ];
 
-  const togglePreview = (path: string) => {
-    if (playingVoice === path) {
-      audioRef.current?.pause();
-      setPlayingVoice(null);
-    } else {
-      setPlayingVoice(path);
+  // 动态发现语言、性别、地区
+  const availableLangs = useMemo(() => {
+    const langs = new Set<string>();
+    vocals.forEach(v => langs.add(v.lang.split("-")[0].toLowerCase()));
+    return Array.from(langs).sort();
+  }, [vocals]);
+
+  const availableGenders = useMemo(() => {
+    const genders = new Set<string>();
+    vocals.filter(v => v.lang.toLowerCase().startsWith(selectedLang)).forEach(v => genders.add(v.gender));
+    return Array.from(genders).sort();
+  }, [vocals, selectedLang]);
+
+  const availableRegions = useMemo(() => {
+    const regions = new Set<string>();
+    vocals.filter(v => v.lang.toLowerCase().startsWith(selectedLang) && v.gender === selectedGender).forEach(v => {
+      const r = v.desc?.split("(")[1]?.replace(")", "") || "General";
+      regions.add(r);
+    });
+    return Array.from(regions).sort();
+  }, [vocals, selectedLang, selectedGender]);
+
+  const filteredVoices = vocals.filter(v => 
+    v.lang.toLowerCase().startsWith(selectedLang) && 
+    v.gender === selectedGender &&
+    (selectedRegion === "All" || v.desc?.includes(selectedRegion))
+  );
+
+  useEffect(() => {
+    if (filteredVoices.length > 0 && !filteredVoices.some(v => v.id === selectedVoice)) {
+       setSelectedVoice(filteredVoices[0].id);
+    }
+  }, [filteredVoices, selectedVoice]);
+
+  const [playingVoice, setPlayingVoice] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const togglePreview = (vId: string) => {
+    if (playingVoice === vId) { audioRef.current?.pause(); setPlayingVoice(null); }
+    else {
+      setPlayingVoice(vId);
       if (audioRef.current) {
-        audioRef.current.src = `/resources/voice?path=${encodeURIComponent(path)}`;
-        audioRef.current.play();
+        audioRef.current.src = `/resources/voice?path=${encodeURIComponent(vId)}&type=edge`; audioRef.current.play();
       }
     }
   };
 
+  const handleManualSubmit = () => {
+    const formData = new FormData();
+    formData.append("title", caption);
+    formData.append("imagePrompt", imagePrompt);
+    formData.append("voice", selectedVoice);
+    formData.append("resolution", resolution);
+    fetcher.submit(formData, { method: "post", action: "/?index" });
+  };
+
+  const handleAISmartWrite = (type: "vocal" | "prompt") => {
+    const text = type === "vocal" ? caption : imagePrompt;
+    if (!text) return;
+    const formData = new FormData();
+    formData.append("intent", "aiOptimize");
+    formData.append("type", type);
+    formData.append("text", text);
+    fetcher.submit(formData, { method: "post", action: "/?index" });
+  };
+
   return (
-    <div className="space-y-10">
+    <div className="space-y-10 pb-20">
       <audio ref={audioRef} onEnded={() => setPlayingVoice(null)} className="hidden" />
-      
-      <header>
-        <h2 className="text-3xl font-black tracking-tight flex items-center gap-3 text-slate-800 dark:text-white">
-          <PlusCircle className="text-blue-600 w-8 h-8" />
-          {t("create.title")}
-        </h2>
-        <p className="text-slate-500 mt-2 font-medium">{t("create.subtitle")}</p>
+      <header className="flex justify-between items-center">
+        <div><h2 className="text-3xl font-black tracking-tight flex items-center gap-3 text-slate-800 dark:text-white uppercase italic"><Sparkles className="text-blue-500 w-8 h-8 fill-current" />{t("create.title")}</h2><p className="text-slate-500 mt-2 font-medium">{t("create.subtitle")}</p></div>
+        <div className="flex items-center gap-4 bg-white/40 dark:bg-white/5 p-2 rounded-2xl border border-slate-200 dark:border-white/5">{[1, 2, 3].map(s => (<div key={s} className={cn("w-10 h-10 rounded-xl flex items-center justify-center text-xs font-black transition-all", step === s ? "bg-blue-600 text-white shadow-lg scale-110" : "text-slate-400")}>{s}</div>))}</div>
       </header>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
-        {/* Left Column: Form */}
-        <div className="lg:col-span-7">
-          <fetcher.Form method="post" className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-8 shadow-sm space-y-8">
-            {/* Caption Input */}
-            <div className="space-y-3">
-              <label className="flex items-center gap-2 text-sm font-bold text-slate-700 dark:text-slate-300">
-                <Type className="w-4 h-4 text-blue-500" />
-                {t("create.caption")}
-              </label>
-              <div className="relative">
-                <textarea
-                  name="title"
-                  value={caption}
-                  onChange={(e) => setCaption(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 min-h-[140px] focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all outline-none text-sm leading-relaxed"
-                  placeholder={t("create.caption_placeholder")}
-                  required
-                />
-                <div className="absolute bottom-4 right-4 text-[10px] font-mono font-bold text-slate-400 bg-white dark:bg-slate-900 px-2 py-1 rounded-md border border-slate-100 dark:border-slate-800">
-                  {caption.length} / 500
+      <div className="bg-white/60 dark:bg-slate-900/40 backdrop-blur-xl border border-slate-200 dark:border-white/5 rounded-[2.5rem] p-10 shadow-2xl min-h-[600px] flex flex-col transition-all">
+        
+        {step === 1 && (
+          <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-500 flex-1">
+                <div className="space-y-3">
+                  <div className="flex justify-between items-end">
+                    <label className="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-slate-400"><Type className="w-4 h-4 text-blue-500" />{t("create.caption")}</label>
+                    <div className="flex gap-2">
+                       <button onClick={() => { setCaption(""); localStorage.removeItem("syntha-draft-caption"); }} className="px-3 py-1.5 bg-slate-100 dark:bg-white/5 text-slate-400 rounded-lg text-[10px] font-black hover:text-red-500 transition-all">Clear</button>
+                       <button onClick={() => handleAISmartWrite("vocal")} className="flex items-center gap-2 px-3 py-1.5 bg-blue-500/10 text-blue-500 rounded-lg text-[10px] font-black hover:bg-blue-600 hover:text-white transition-all">{isAIOptimizing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Wand2 className="w-3 h-3" />} AI_Polish</button>
+                    </div>
+                  </div>
+                  <textarea value={caption} onChange={(e) => setCaption(e.target.value)} className="w-full bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/5 rounded-2xl p-6 min-h-[120px] outline-none focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all text-sm leading-relaxed" placeholder={t("create.caption_placeholder")} />
+                </div>
+                
+                <div className="space-y-4">
+                  <label className="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-slate-400"><Maximize2 className="w-4 h-4 text-purple-500" />Output Resolution</label>
+                  <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+                    {resOptions.map((opt) => (
+                      <button key={opt.value} onClick={() => setResolution(opt.value)} className={cn("p-4 rounded-xl border-2 text-left transition-all", resolution === opt.value ? "bg-purple-600 border-purple-500 text-white shadow-lg" : "bg-slate-50 dark:bg-black/20 border-transparent text-slate-500 hover:border-slate-200")}>
+                        <div className="text-[9px] font-black flex justify-between"><span>{opt.ratio}</span>{resolution === opt.value && <Check className="w-3 h-3 stroke-[4]" />}</div>
+                        <div className="text-[11px] font-bold mt-1">{opt.label}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="flex justify-between items-end">
+                    <label className="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-slate-400"><ImageIcon className="w-4 h-4 text-emerald-500" />Visual Prompt</label>
+                    <div className="flex gap-2">
+                       <button onClick={() => { setImagePrompt(""); localStorage.removeItem("syntha-draft-prompt"); }} className="px-3 py-1.5 bg-slate-100 dark:bg-white/5 text-slate-400 rounded-lg text-[10px] font-black hover:text-red-500 transition-all">Clear</button>
+                       <button onClick={() => handleAISmartWrite("prompt")} className="flex items-center gap-2 px-3 py-1.5 bg-emerald-500/10 text-emerald-500 rounded-lg text-[10px] font-black hover:bg-emerald-600 hover:text-white transition-all">{isAIOptimizing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Wand2 className="w-3 h-3" />} Magic_Prompt</button>
+                    </div>
+                  </div>
+                  <textarea value={imagePrompt} onChange={(e) => setImagePrompt(e.target.value)} className="w-full bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/5 rounded-2xl p-6 min-h-[120px] outline-none focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500 transition-all text-sm leading-relaxed" placeholder={t("create.prompt_placeholder")} />
                 </div>
               </div>
-            </div>
+            )}
 
-            {/* Prompt Input */}
-            <div className="space-y-3">
-              <label className="flex items-center gap-2 text-sm font-bold text-slate-700 dark:text-slate-300">
-                <ImageIcon className="w-4 h-4 text-emerald-500" />
-                {t("create.prompt")}
-              </label>
-              <textarea
-                name="imagePrompt"
-                className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 min-h-[100px] focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500 transition-all outline-none text-sm leading-relaxed"
-                placeholder={t("create.prompt_placeholder")}
-                required
-              />
-            </div>
+            {step === 2 && (
+              <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-500 flex-1">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                   <div className="space-y-3"><label className="flex items-center gap-2 text-[10px] font-black uppercase text-slate-400 tracking-widest px-1"><Globe2 className="w-3.5 h-3.5" />Language</label><select value={selectedLang} onChange={(e) => { setSelectedLang(e.target.value); setSelectedRegion("All"); }} className="w-full h-14 bg-slate-50 dark:bg-black/40 border border-slate-200 dark:border-white/5 rounded-2xl px-4 text-xs font-bold appearance-none outline-none focus:ring-4 focus:ring-blue-500/10 transition-all cursor-pointer">{availableLangs.map(l => (<option key={l} value={l}>{l.toUpperCase()}{l === "zh" ? " (中文)" : ""}</option>))}</select></div>
+                   <div className="space-y-3"><label className="flex items-center gap-2 text-[10px] font-black uppercase text-slate-400 tracking-widest px-1">{t("gender")}</label><div className="flex gap-2">{availableGenders.map(g => (<button key={g} onClick={() => setSelectedGender(g)} className={cn("flex-1 h-14 rounded-2xl border-2 font-bold text-xs transition-all", selectedGender === g ? "border-blue-500 bg-blue-500/10 text-blue-500 shadow-md" : "border-transparent bg-slate-50 dark:bg-white/5 text-slate-400")}>{t(g.toLowerCase())}</button>))}</div></div>
+                </div>
+                <div className="space-y-3"><label className="flex items-center gap-2 text-[10px] font-black uppercase text-slate-400 tracking-widest px-1"><MapPin className="w-3 h-3" />Region / Accent</label><div className="flex flex-wrap gap-2 max-h-[80px] overflow-y-auto custom-scrollbar pr-2"><button onClick={() => setSelectedRegion("All")} className={cn("px-4 py-2 rounded-lg text-[10px] font-bold border transition-all", selectedRegion === "All" ? "bg-slate-900 dark:bg-white text-white dark:text-black shadow-lg" : "bg-transparent border-slate-200 dark:border-white/10 text-slate-500")}>All_Regions</button>{availableRegions.map(r => (<button key={r} onClick={() => setSelectedRegion(r)} className={cn("px-4 py-2 rounded-lg text-[10px] font-bold border transition-all uppercase", selectedRegion === r ? "bg-blue-600 text-white shadow-lg" : "bg-transparent border-slate-200 dark:border-white/10 text-slate-500")}>{r}</button>))}</div></div>
+                <div className="space-y-3"><label className="flex items-center gap-2 text-[10px] font-black uppercase text-slate-400 tracking-widest px-1"><Mic className="w-3.5 h-3.5 text-orange-500" />Vocal Library ({filteredVoices.length})</label><div className="grid grid-cols-1 md:grid-cols-2 gap-3 overflow-y-auto max-h-[280px] pr-2 custom-scrollbar">{filteredVoices.length > 0 ? filteredVoices.map(v => (<div key={v.id} onClick={() => setSelectedVoice(v.id)} className={cn("p-4 rounded-2xl border-2 transition-all cursor-pointer flex items-center justify-between overflow-hidden", selectedVoice === v.id ? "bg-blue-600 border-blue-500 text-white shadow-xl scale-[1.02]" : "bg-slate-50 dark:bg-black/40 border-transparent hover:border-slate-200 shadow-sm")}><div className="flex items-center gap-3 min-w-0"><button type="button" onClick={(e) => { e.stopPropagation(); togglePreview(v.id); }} className={cn("w-9 h-9 rounded-full shrink-0 flex items-center justify-center transition-all shadow-sm", playingVoice === v.id ? "bg-white text-orange-500 scale-110 shadow-lg" : "bg-white/10 text-slate-400 hover:text-white")}>{playingVoice === v.id ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}</button><div className="min-w-0"><p className="text-[11px] font-black uppercase truncate">{v.label}</p><p className={cn("text-[9px] font-medium leading-tight line-clamp-2", selectedVoice === v.id ? "text-blue-100" : "text-slate-500")}>{v.desc}</p></div></div>{selectedVoice === v.id && <Check className="w-4 h-4 stroke-[4] shrink-0 ml-2" />}</div>)) : (<div className="col-span-full py-10 text-center bg-blue-500/5 border-2 border-dashed border-blue-500/20 rounded-[2.5rem] flex flex-col items-center gap-4 animate-in fade-in"><div className="w-12 h-12 bg-blue-500/10 rounded-xl flex items-center justify-center text-blue-500"><RefreshCw className="w-6 h-6 animate-spin-slow" /></div><p className="text-[10px] font-black uppercase text-slate-400">Filter mismatch.</p></div>)}</div></div>
+              </div>
+            )}
 
-            {/* Voice Gallery */}
-            <div className="space-y-3">
-              <label className="flex items-center gap-2 text-sm font-bold text-slate-700 dark:text-slate-300 mb-4">
-                <Mic className="w-4 h-4 text-orange-500" />
-                {t("create.voice")}
-              </label>
-              
-              <input type="hidden" name="voiceRefPath" value={selectedVoice} />
-              
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {voiceOptions.map((opt) => (
-                  <div 
-                    key={opt.id}
-                    onClick={() => setSelectedVoice(opt.path)}
-                    className={cn(
-                      "relative group p-4 rounded-2xl border-2 transition-all cursor-pointer flex items-center justify-between",
-                      selectedVoice === opt.path 
-                        ? "bg-blue-50/50 dark:bg-blue-900/10 border-blue-500 shadow-md shadow-blue-500/5" 
-                        : "bg-white dark:bg-slate-950 border-slate-100 dark:border-slate-800 hover:border-slate-200 shadow-sm"
-                    )}
-                  >
-                    <div className="flex items-center gap-4">
-                       <button
-                         type="button"
-                         onClick={(e) => { e.stopPropagation(); togglePreview(opt.path); }}
-                         className={cn(
-                           "w-10 h-10 rounded-full flex items-center justify-center transition-colors shadow-sm",
-                           playingVoice === opt.path 
-                            ? "bg-orange-500 text-white animate-pulse" 
-                            : "bg-slate-100 dark:bg-slate-800 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-700"
-                         )}
-                       >
-                         {playingVoice === opt.path ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
-                       </button>
-                       <div>
-                         <p className="text-xs font-bold text-slate-700 dark:text-slate-200">{opt.label}</p>
-                         <p className="text-[10px] text-slate-400 font-mono mt-0.5">REF_AUDIO_PATH</p>
-                       </div>
-                    </div>
-                    {selectedVoice === opt.path && (
-                      <div className="w-5 h-5 bg-blue-500 rounded-full flex items-center justify-center text-white ring-4 ring-blue-500/10">
-                        <Check className="w-3 h-3 stroke-[4]" />
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
+            {step === 3 && ( <div className="space-y-8 animate-in fade-in slide-in-from-right-4 duration-500 flex-1 flex flex-col justify-center text-center"><div className="w-24 h-24 bg-blue-500/10 rounded-[2.5rem] flex items-center justify-center mx-auto mb-6 shadow-inner"><Settings2 className="w-10 h-10 text-blue-500" /></div><h3 className="text-xl font-black uppercase italic tracking-tighter text-slate-800 dark:text-white">Ready for Synthesis</h3><div className="max-w-sm mx-auto space-y-4 bg-slate-50 dark:bg-black/20 p-8 rounded-[2rem] border border-slate-100 dark:border-white/5 shadow-2xl"><div className="flex justify-between text-[10px] font-black uppercase tracking-widest"><span className="text-slate-400">Resolution</span><span className="text-blue-500">{resolution}</span></div><div className="flex justify-between text-[10px] font-black uppercase tracking-widest"><span className="text-slate-400">Voice_ID</span><span className="text-blue-500 uppercase tracking-tighter">{vocals.find(v => v.id === selectedVoice)?.label || 'UNSELECTED'}</span></div><div className="h-px bg-slate-200 dark:bg-white/5" /><div className="text-left space-y-2"><span className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Script_Data</span><p className="text-xs font-medium line-clamp-3 leading-relaxed italic text-slate-600 dark:text-slate-300">"{caption}"</p></div></div></div> )}
 
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className={cn(
-                "w-full py-5 rounded-2xl font-black text-sm uppercase tracking-widest transition-all flex items-center justify-center gap-3 shadow-lg shadow-blue-500/20 active:scale-[0.98]",
-                isSubmitting 
-                  ? "bg-slate-100 dark:bg-slate-800 text-slate-400 cursor-not-allowed" 
-                  : "bg-blue-600 hover:bg-blue-500 text-white"
-              )}
-            >
-              {isSubmitting ? (
-                <>
-                  <div className="w-5 h-5 border-2 border-slate-400 border-t-transparent rounded-full animate-spin" />
-                  {t("create.submitting")}
-                </>
-              ) : (
-                <>
-                  <Send className="w-5 h-5" />
-                  {t("create.submit")}
-                </>
-              )}
-            </button>
-          </fetcher.Form>
-        </div>
-
-        {/* Right Column: Console Preview (已恢复) */}
-        <div className="lg:col-span-5 space-y-6">
-          <div className="bg-slate-950 rounded-3xl border border-slate-800 shadow-2xl overflow-hidden flex flex-col h-[640px]">
-            {/* Console Header */}
-            <div className="bg-slate-900 px-6 py-4 border-b border-slate-800 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <Terminal className="w-4 h-4 text-slate-400" />
-                <span className="text-xs font-bold font-mono text-slate-400 tracking-wider">{t("create.console_title")}</span>
-              </div>
-              <div className="flex gap-1.5">
-                <div className="w-2.5 h-2.5 rounded-full bg-red-500/20 border border-red-500/50" />
-                <div className="w-2.5 h-2.5 rounded-full bg-amber-500/20 border border-amber-500/50" />
-                <div className="w-2.5 h-2.5 rounded-full bg-emerald-500/20 border border-emerald-500/50" />
-              </div>
-            </div>
-
-            {/* Console Content */}
-            <div className="flex-1 p-10 flex flex-col items-center justify-center text-center space-y-8">
-              <div className="w-24 h-24 bg-slate-900 rounded-[2rem] flex items-center justify-center border border-slate-800 relative group">
-                 <div className="absolute inset-0 bg-blue-500/5 blur-3xl rounded-full animate-pulse group-hover:bg-blue-500/10 transition-colors" />
-                 <Info className="w-10 h-10 text-slate-600 group-hover:text-blue-500 transition-colors duration-500" />
-              </div>
-              <div className="max-w-[280px] space-y-3">
-                <h4 className="text-slate-200 font-black tracking-tight text-lg">Orchestration Standby</h4>
-                <p className="text-slate-500 text-sm leading-relaxed font-medium">
-                  {t("create.ready_msg")}
-                </p>
-              </div>
-              
-              <div className="grid grid-cols-2 gap-3 w-full max-w-[320px]">
-                {["COMFYUI", "F5_TTS", "FFMPEG", "PLAYWRIGHT"].map(node => (
-                  <div key={node} className="bg-slate-900/50 border border-slate-800 py-3 px-4 rounded-xl flex items-center gap-2">
-                    <div className="w-1.5 h-1.5 rounded-full bg-slate-700" />
-                    <span className="text-[10px] font-black font-mono text-slate-500">{node}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Console Footer */}
-            <div className="bg-slate-900/50 p-8 border-t border-slate-800">
-               <div className="flex items-center gap-4 px-5 py-4 bg-slate-950 rounded-2xl border border-slate-800 text-[10px] font-mono text-slate-500 shadow-inner">
-                  <span className="text-blue-500 font-black uppercase tracking-tighter">System</span>
-                  <span className="w-1 h-1 bg-slate-800 rounded-full" />
-                  <span className="animate-pulse font-bold tracking-widest uppercase">Awaiting_Instruction_Stream...</span>
-               </div>
+            <div className="flex gap-4 mt-10 pt-8 border-t border-slate-100 dark:border-white/5">
+               {step > 1 && ( <button onClick={() => setStep(step - 1)} className="flex-1 py-5 rounded-2xl bg-slate-100 dark:bg-white/5 font-black text-[10px] uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-slate-200 transition-all"><ChevronLeft className="w-4 h-4" /> PREV</button> )}
+               {step < 3 ? ( 
+                 <button onClick={() => setStep(step + 1)} disabled={!caption || !imagePrompt} className="flex-[2] py-5 rounded-2xl bg-blue-600 text-white font-black text-[10px] uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-blue-500 transition-all shadow-xl shadow-blue-500/20 disabled:opacity-50">{t("step_next")} <ChevronRight className="w-4 h-4" /></button> 
+               ) : (
+                 <button onClick={handleManualSubmit} disabled={isSubmitting || !selectedVoice} className="flex-[2] py-5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-black text-[10px] uppercase tracking-widest flex items-center justify-center gap-2 hover:opacity-90 transition-all shadow-xl shadow-blue-500/20">{isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4 fill-current" />}{t("create.submit")}</button>
+               )}
             </div>
           </div>
-
-          {/* Quick Tips */}
-          <div className="bg-blue-600/5 border border-blue-500/10 rounded-2xl p-6">
-            <h5 className="text-xs font-black uppercase tracking-widest text-blue-500 mb-4 flex items-center gap-2">
-              <div className="w-1.5 h-1.5 bg-blue-500 rounded-full" />
-              Agent Guidelines
-            </h5>
-            <ul className="space-y-4">
-              {[
-                "Use descriptive prompts for higher visual fidelity.",
-                "Verify Playwright login session in Settings.",
-                "Ensure local ComfyUI & F5-TTS servers are online."
-              ].map((tip, i) => (
-                <li key={i} className="flex items-start gap-3 text-xs text-slate-600 dark:text-slate-400 font-semibold leading-snug">
-                  <ChevronRight className="w-4 h-4 text-blue-500 mt-0.5 shrink-0" />
-                  {tip}
-                </li>
-              ))}
-            </ul>
-          </div>
         </div>
-      </div>
-    </div>
-  );
-}
+      );
+    }
+
