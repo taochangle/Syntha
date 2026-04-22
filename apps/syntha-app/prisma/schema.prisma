@@ -19,8 +19,20 @@ model Task {
   status          String   @default("PENDING") // PENDING, IMAGE_GEN, AUDIO_GEN, VIDEO_SYNTH, COMPLETED, FAILED
   progress        Int      @default(0)         
   errorMessage    String?
+  bgmId           String?
+  bgm             Bgm?     @relation(fields: [bgmId], references: [id])
   assets          Asset[]
   publishRecords  PublishRecord[]
+}
+
+model Bgm {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  name      String?  
+  prompt    String   // 生成音乐的提示词
+  filePath  String   // 存储路径 (URL)
+  duration  Int?     // 时长(秒)
+  tasks     Task[]
 }
 
 model Asset {

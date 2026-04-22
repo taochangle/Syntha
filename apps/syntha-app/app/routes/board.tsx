@@ -120,9 +120,10 @@ export default function Board() {
         setTasks((prev) => prev.map((t) => {
            if (t.id === update.taskId) {
              // 智能合并资产，防止重复
-             const existingAssetIds = new Set(t.assets.map((a:any) => a.id));
+             const existingAssets = t.assets || [];
+             const existingAssetIds = new Set(existingAssets.map((a:any) => a.id));
              const newAssets = (update.assets || []).filter((na:any) => !existingAssetIds.has(na.id));
-             return { ...t, ...update, assets: [...t.assets, ...newAssets] };
+             return { ...t, ...update, assets: [...existingAssets, ...newAssets] };
            }
            return t;
         }));

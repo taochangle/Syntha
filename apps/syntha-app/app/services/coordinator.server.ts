@@ -186,8 +186,11 @@ export class TaskCoordinator {
 
     const localImages: string[] = [];
     let localAudio = "";
+    let localBgm = "";
 
     try {
+      // 1. 预下载所有资源到本地
+      console.log(`[FFmpeg] 准备本地化资源...`);
       for (let i = 0; i < imagePaths.length; i++) {
         const localPath = path.join(tempDir, `img_${Date.now()}_${i}.png`);
         const res = await axios({ url: imagePaths[i], responseType: 'stream' });
@@ -199,6 +202,15 @@ export class TaskCoordinator {
       const audioRes = await axios({ url: audioPath, responseType: 'stream' });
       await new Promise((rs, rj) => audioRes.data.pipe(fs.createWriteStream(localAudio)).on('finish', rs).on('error', rj));
 
+      // 下载 BGM (如果存在)
+      const bgmAsset = task.bgmId ? await prisma.bgm.findUnique({ where: { id: task.bgmId } }) : null;
+      if (bgmAsset) {
+        localBgm = path.join(tempDir, `bgm_${Date.now()}.mp3`);
+        const bgmRes = await axios({ url: bgmAsset.filePath, responseType: 'stream' });
+        await new Promise((rs, rj) => bgmRes.data.pipe(fs.createWriteStream(localBgm)).on('finish', rs).on('error', rj));
+      }
+
+      // 2. 获取时长
       const duration = await new Promise<number>((res, rej) => {
         ffmpeg.ffprobe(localAudio, (err, meta) => err ? rej(err) : res(meta.format.duration || 10));
       });
@@ -207,20 +219,22 @@ export class TaskCoordinator {
       const durationPerImg = duration / localImages.length;
       const framesPerImg = Math.ceil(durationPerImg * fps);
 
+      console.log(`[FFmpeg] 开始合成: 时长 ${duration}s, 本地资源已就绪 (${localImages.length} 图, BGM=${!!localBgm})`);
+
+      // 3. 构建滤镜字符串
       let filterStr = "";
       localImages.forEach((_, i) => {
         filterStr += `[${i}:v]scale=1080:1920,zoompan=z='min(zoom+0.0015,1.5)':d=${framesPerImg}:s=1080x1920:fps=${fps},trim=duration=${durationPerImg},setpts=PTS-STARTPTS[v${i}];`;
       });
       filterStr += localImages.map((_, i) => `[v${i}]`).join('') + `concat=n=${localImages.length}:v=1:a=0[vout]`;
 
+      // 4. 字幕处理
       if (task.subtitleType !== "NONE") {
          const cnText = task.title.replace(/:/g, '\\:').replace(/'/g, "'\\\\\\''");
          const enText = (task.captionEn || "").replace(/:/g, '\\:').replace(/'/g, "'\\\\\\''");
-         
          const splitText = (text: string) => text.split(/[，。！？,.!?\n]/).filter(s => s.trim().length > 0);
          const cnChunks = splitText(cnText);
          const enChunks = splitText(enText);
-         
          const maxChunks = Math.max(cnChunks.length, enChunks.length);
          const chunkDur = duration / (maxChunks || 1);
 
@@ -228,29 +242,64 @@ export class TaskCoordinator {
          for (let i = 0; i < maxChunks; i++) {
             const start = i * chunkDur;
             const end = (i + 1) * chunkDur;
-            
+            // 中文字幕
             if (cnChunks[i]) {
               const yPos = task.subtitleType === "BILIN" ? "h-260" : "h-200";
-              subFilters += `,drawtext=text='${cnChunks[i]}':fontcolor=white:fontsize=48:box=1:boxcolor=black@0.5:boxborderw=10:x=(w-text_w)/2:y=${yPos}:enable='between(t,${start},${end})'`;
+              // 优先寻找苹方字体，指定 fontindex=0 提高 FFmpeg 识别成功率
+              const fontPath = process.platform === 'darwin' 
+                ? "/System/Library/Fonts/PingFang.ttc" 
+                : "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc";
+              
+              const fontArg = process.platform === 'darwin' 
+                ? `fontfile='${fontPath}':fontindex=0` 
+                : `fontfile='${fontPath}'`;
+
+              subFilters += `,drawtext=${fontArg}:text='${cnChunks[i]}':fontcolor=white:fontsize=48:box=1:boxcolor=black@0.5:boxborderw=10:x=(w-text_w)/2:y=${yPos}:enable='between(t,${start},${end})'`;
             }
             
+            // 英文子字幕 (双语模式)
             if (task.subtitleType === "BILIN" && enChunks[i]) {
-              subFilters += `,drawtext=text='${enChunks[i]}':fontcolor=yellow:fontsize=36:box=1:boxcolor=black@0.5:boxborderw=8:x=(w-text_w)/2:y=h-180:enable='between(t,${start},${end})'`;
+              const fontPath = process.platform === 'darwin' 
+                ? "/System/Library/Fonts/PingFang.ttc" 
+                : "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc";
+
+              const fontArg = process.platform === 'darwin' 
+                ? `fontfile='${fontPath}':fontindex=0` 
+                : `fontfile='${fontPath}'`;
+
+              subFilters += `,drawtext=${fontArg}:text='${enChunks[i]}':fontcolor=yellow:fontsize=36:box=1:boxcolor=black@0.5:boxborderw=8:x=(w-text_w)/2:y=h-180:enable='between(t,${start},${end})'`;
             }
          }
          if (subFilters) filterStr += `;[vout]${subFilters.substring(1)}[vsub]`;
+      }
+
+      // 5. 音频混合与闪避 (Audio Ducking)
+      // 输入布局: [0...n-1]图像, [n]人声, [n+1]BGM (可选)
+      const ttsIndex = localImages.length;
+      const bgmIndex = localImages.length + 1;
+      
+      if (localBgm) {
+         // aout 链: BGM先降低基础音量 -> 根据人声进行压缩(闪避) -> 混合
+         // sidechaincompress: 当人声出现时，BGM自动压低
+         filterStr += `;[${bgmIndex}:a]volume=0.4[bgm_base]; [bgm_base][${ttsIndex}:a]sidechaincompress=threshold=0.1:ratio=4:attack=5:release=50[bgm_ducked]; [bgm_ducked][${ttsIndex}:a]amix=inputs=2:duration=first[aout]`;
       }
 
       await new Promise((resolve, reject) => {
         const finalCmd = ffmpeg();
         localImages.forEach(img => finalCmd.input(img).inputOptions(['-loop 1']));
         finalCmd.input(localAudio);
+        if (localBgm) {
+          finalCmd.input(localBgm).inputOptions(['-stream_loop -1']); // BGM 循环播放
+        }
+
+        const videoMap = task.subtitleType !== "NONE" ? "[vsub]" : "[vout]";
+        const audioMap = localBgm ? "[aout]" : `${ttsIndex}:a`;
 
         finalCmd
           .complexFilter(filterStr)
           .outputOptions([
-            `-map ${task.subtitleType !== "NONE" ? "[vsub]" : "[vout]"}`,
-            `-map ${localImages.length}:a`,
+            `-map ${videoMap}`,
+            `-map ${audioMap}`,
             '-shortest',
             '-pix_fmt yuv420p',
             `-r ${fps}`,
@@ -269,6 +318,7 @@ export class TaskCoordinator {
     } finally {
       localImages.forEach(f => { try { fs.unlinkSync(f); } catch(e) {} });
       if (localAudio) { try { fs.unlinkSync(localAudio); } catch(e) {} }
+      if (localBgm) { try { fs.unlinkSync(localBgm); } catch(e) {} }
     }
   }
 }
