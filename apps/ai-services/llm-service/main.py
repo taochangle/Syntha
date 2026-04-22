@@ -47,10 +47,33 @@ async def generate_completion(system_prompt: str, user_content: str):
 
 @app.post("/optimize_vocal")
 async def optimize_vocal(request: LLMRequest):
-    """优化语音文案"""
-    system_prompt = "你是一个金牌配音文案专家。请将用户输入的中文短句优化为一段极具感染力、节奏感强的短视频配音文案。只输出优化后的结果，不要任何解释。"
+    """优化/扩写语音文案"""
+    system_prompt = """你是一个金牌配音文案专家。
+    如果是简短的想法，请将其扩写成一段约 100-200 字、极具感染力、节奏感强的短视频配音文案。
+    如果是已经完整的文案，请优化其遣词造句，使其更适合口播。
+    只输出中文文案结果，不要任何解释。"""
     result = await generate_completion(system_prompt, request.content)
     return {"optimized_text": result}
+
+@app.post("/translate_caption")
+async def translate_caption(request: LLMRequest):
+    """文案翻译 (中->英)"""
+    system_prompt = "你是一个专业的翻译专家。请将以下中文视频文案翻译为地道的英文。只输出翻译后的英文结果，不要任何解释。"
+    result = await generate_completion(system_prompt, request.content)
+    return {"translated_text": result}
+
+@app.post("/director_mode")
+async def director_mode(request: LLMRequest):
+    """导演模式：文案 -> 多行提示词"""
+    system_prompt = """你是一个专业的 AI 视频导演。
+    请根据用户提供的视频文案，拆解并生成 5-8 个连续的视觉画面描述词（Prompt）。
+    要求：
+    1. 每个 Prompt 占一行，总行数在 5-8 行之间。
+    2. Prompt 必须是高质量的英文，包含画风（如 Cinematic, 4k）、构图、光影描述。
+    3. 画面必须紧扣文案内容，且具有逻辑连续性。
+    4. 只输出英文 Prompt 结果，每一行一个场景，不要任何解释，不要行号。"""
+    result = await generate_completion(system_prompt, request.content)
+    return {"prompts": result}
 
 @app.post("/generate_prompt")
 async def generate_prompt(request: LLMRequest):

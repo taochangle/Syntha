@@ -18,7 +18,7 @@ export class TaskCoordinator {
 
     let currentProgress = task.progress;
 
-    const updateStatus = async (status: string, progress: number, message?: string, subProgress?: number, isError: boolean = false) => {
+    const updateStatus = async (status: string, progress: number, message?: string, subProgress?: number, isError: boolean = false, assets?: any[]) => {
       currentStatus = status;
       currentProgress = progress;
       await prisma.task.update({ 
@@ -26,10 +26,10 @@ export class TaskCoordinator {
         data: { 
           status: isError ? "FAILED" : status, 
           progress,
-          errorMessage: isError ? `${status}|${message}` : (message ? `STATUS|${message}` : null)
+          errorMessage: isError ? `ERROR|${status}|${message}` : (message ? `STATUS|${message}|${subProgress || 0}` : null)
         } 
       });
-      emitter.emit("task-update", { taskId, status: isError ? "FAILED" : status, progress, message, subProgress });
+      emitter.emit("task-update", { taskId, status: isError ? "FAILED" : status, progress, message, subProgress, assets });
     };
 
     const saveAsset = async (type: string, filePath: string) => {
@@ -48,52 +48,81 @@ export class TaskCoordinator {
       const comfyApi = config?.comfyUrl || process.env.COMFYUI_API || 'http://127.0.0.1:8200';
       const ttsApi = config?.ttsUrl || process.env.EDGE_TTS_API || 'http://127.0.0.1:8100';
 
-      let imagePath = task.assets.find(a => a.type === "IMAGE")?.filePath;
-      let audioPath = task.assets.find(a => a.type === "AUDIO")?.filePath;
+      const currentTask = await prisma.task.findUnique({ where: { id: taskId }, include: { assets: true } });
+      if (!currentTask) return;
 
-      console.log(`[Coordinator] Task ${taskId} starting from ${startFrom}. Assets found: Image=${!!imagePath}, Audio=${!!audioPath}`);
+      const prompts = currentTask.imagePrompt.split('\n').map(p => p.trim()).filter(p => p.length > 0);
+      let imageAssets = currentTask.assets.filter(a => a.type.startsWith("IMAGE"));
+      imageAssets.sort((a, b) => a.type.localeCompare(b.type));
+      let imagePaths = imageAssets.map(a => a.filePath);
+      let audioPath = currentTask.assets.find(a => a.type === "AUDIO")?.filePath;
+
+      let startStage = startFrom;
+      if (startFrom?.startsWith("ERROR|")) {
+        startStage = startFrom.split("|")[1];
+      } else if (startFrom === "FAILED") {
+        startStage = "IMAGE_GEN";
+      }
+      
+      console.log(`[Coordinator] Task ${taskId} resuming from ${startStage}. Assets: Imgs=${imagePaths.length}/${prompts.length}, Audio=${!!audioPath}`);
 
       // --- 1. 图像生成 (ComfyUI) ---
-      if (startFrom === "IMAGE_GEN" || !imagePath) {
-        await updateStatus('IMAGE_GEN', 5, '正在调度 ComfyUI 渲染...', 0);
-        const localImg = await this.generateComfyImage(comfyApi, task, currentProgress, (s: string, p: number, m: string, sub: number) => updateStatus(s, p, m, sub));
-        imagePath = await storage.upload(localImg, `tasks/${taskId}/image_v1.png`);
-        await saveAsset('IMAGE', imagePath);
-        await updateStatus('IMAGE_GEN', 40, '图像已就绪 (Cloud)', 100);
-      } else {
-        console.log(`[Coordinator] Skipping IMAGE_GEN, using existing: ${imagePath}`);
+      if (startStage === "IMAGE_GEN" || imagePaths.length < prompts.length) {
+        await updateStatus('IMAGE_GEN', 5, '开始多图序列生成...', 0);
+        
+        for (let i = 0; i < prompts.length; i++) {
+           const assetType = `IMAGE_${String(i).padStart(3, '0')}`;
+           const existing = currentTask.assets.find(a => a.type === assetType);
+           
+           if (startStage === "IMAGE_GEN" || !existing) {
+             const subMsg = `正在生成第 ${i + 1}/${prompts.length} 张图...`;
+             await updateStatus('IMAGE_GEN', 5 + Math.floor((i / prompts.length) * 35), subMsg, Math.floor((i / prompts.length) * 100));
+             
+             const localImg = await this.generateComfyImage(comfyApi, prompts[i], currentProgress, (s: string, p: number, m: string, sub: number) => {
+                const globalP = 5 + Math.floor((i / prompts.length) * 35) + Math.floor((sub / 100) * (35 / prompts.length));
+                updateStatus(s, globalP, `[${i+1}/${prompts.length}] ${m}`, sub);
+             });
+             
+             const cloudPath = await storage.upload(localImg, `tasks/${taskId}/image_v${i}.png`);
+             await saveAsset(assetType, cloudPath);
+           }
+        }
+        const finalAssets = await prisma.asset.findMany({ where: { taskId, type: { startsWith: 'IMAGE_' } }, orderBy: { type: 'asc' } });
+        imagePaths = finalAssets.map(a => a.filePath);
+        await updateStatus('IMAGE_GEN', 40, `序列生成完成 (${imagePaths.length} 图)`, 100, false, finalAssets);
       }
 
       // --- 2. 语音合成 (Edge-TTS) ---
-      if (startFrom === "IMAGE_GEN" || startFrom === "AUDIO_GEN" || !audioPath) {
+      if (startStage === "IMAGE_GEN" || startStage === "AUDIO_GEN" || !audioPath) {
         await updateStatus('AUDIO_GEN', 50, '正在生成云端配音流...', 10);
         const ttsRes = await axios.post(`${ttsApi}/generate_audio`, {
-          text: task.title,
-          voice: task.voiceRefPath || "zh-CN-XiaoxiaoNeural"
+          text: currentTask.title,
+          voice: currentTask.voiceRefPath || "zh-CN-XiaoxiaoNeural"
         }, { timeout: 120000 });
-        
+
         const ttsResult = ttsRes.data.audio_path;
-        if (ttsResult.startsWith("http")) {
-          audioPath = ttsResult;
-        } else {
-          audioPath = await storage.upload(ttsResult, `tasks/${taskId}/audio_v1.wav`);
-        }
-        
+        audioPath = ttsResult.startsWith("http") ? ttsResult : await storage.upload(ttsResult, `tasks/${taskId}/audio_v1.wav`);
+
         await saveAsset('AUDIO', audioPath);
-        await updateStatus('AUDIO_GEN', 65, '配音已就绪 (Cloud)', 100);
-      } else {
-        console.log(`[Coordinator] Skipping AUDIO_GEN, using existing: ${audioPath}`);
+        const audioAsset = await prisma.asset.findFirst({ where: { taskId, type: 'AUDIO' } });
+        await updateStatus('AUDIO_GEN', 65, '配音已就绪 (Cloud)', 100, false, audioAsset ? [audioAsset] : []);
       }
 
       // --- 3. 视频合成 (FFmpeg) ---
-      // 只有当从头开始，或者手动指定从视频合成开始，或者视频还不存在时才执行
-      const existingVideo = task.assets.find(a => a.type === "VIDEO")?.filePath;
-      if (startFrom === "IMAGE_GEN" || startFrom === "AUDIO_GEN" || startFrom === "VIDEO_SYNTH" || !existingVideo) {
-        await updateStatus('VIDEO_SYNTH', 70, '执行 1080p 合成渲染...', 0);
-        const tempVideo = path.join(process.cwd(), `temp_${taskId}.mp4`);
-        await this.synthesizeVideo(imagePath!, audioPath!, tempVideo, (sub: number) => {
+      const existingVideo = currentTask.assets.find(a => a.type === "VIDEO")?.filePath;
+      if (startStage === "IMAGE_GEN" || startStage === "AUDIO_GEN" || startStage === "VIDEO_SYNTH" || !existingVideo) {
+        await updateStatus('VIDEO_SYNTH', 70, '执行多图序列合成渲染...', 0);
+        
+        const renderDir = path.join(process.cwd(), 'temp_renders');
+        if (!fs.existsSync(renderDir)) fs.mkdirSync(renderDir, { recursive: true });
+        const tempVideo = path.join(renderDir, `render_${taskId}.mp4`);
+        
+        if (fs.existsSync(tempVideo)) fs.unlinkSync(tempVideo);
+
+        await this.synthesizeVideo(imagePaths, audioPath!, tempVideo, currentTask, (sub: number) => {
           updateStatus('VIDEO_SYNTH', 70 + Math.floor(sub * 0.25), `正在编码视频帧...`, sub);
         });
+        
         const finalVideoUrl = await storage.upload(tempVideo, `tasks/${taskId}/video_final.mp4`);
         await saveAsset('VIDEO', finalVideoUrl);
       }
@@ -107,15 +136,15 @@ export class TaskCoordinator {
     }
   }
 
-  private async generateComfyImage(baseUrl: string, task: any, currentProgress: number, onProgress: Function): Promise<string> {
+  private async generateComfyImage(baseUrl: string, prompt: string, currentProgress: number, onProgress: Function): Promise<string> {
     const clientId = uuidv4();
     const wsUrl = baseUrl.replace('http', 'ws') + `/ws?clientId=${clientId}`;
     const ws = new WebSocket(wsUrl);
-    const [width, height] = (task.imagePrompt.match(/RES:(\d+)x(\d+)/)?.[0] || "RES:720x1280").replace("RES:", "").split("x").map(Number);
+    const [width, height] = (prompt.match(/RES:(\d+)x(\d+)/)?.[0] || "RES:720x1280").replace("RES:", "").split("x").map(Number);
 
     const workflowPath = path.join(process.cwd(), 'app/workflows/anima_workflow.json');
     const workflow = JSON.parse(fs.readFileSync(workflowPath, 'utf8'));
-    workflow["60:11"].inputs.text = task.imagePrompt.split("RES:")[0];
+    workflow["60:11"].inputs.text = prompt.split("RES:")[0];
     workflow["60:19"].inputs.seed = Math.floor(Math.random() * 1000000000);
     workflow["60:28"].inputs.width = width;
     workflow["60:28"].inputs.height = height;
@@ -129,7 +158,7 @@ export class TaskCoordinator {
         const msg = JSON.parse(data.toString());
         if (msg.type === 'progress') {
           const sub = Math.floor((msg.data.value / msg.data.max) * 100);
-          onProgress('IMAGE_GEN', Math.floor(sub * 0.3) + 5, `采样中: ${msg.data.value}/${msg.data.max}`, sub);
+          onProgress('IMAGE_GEN', currentProgress, `采样中: ${msg.data.value}/${msg.data.max}`, sub);
         }
         if (msg.type === 'status') {
           if (msg.data.status.executing === null) onProgress('IMAGE_GEN', currentProgress, 'ComfyUI 正在等待队列', 0);
@@ -151,17 +180,95 @@ export class TaskCoordinator {
     });
   }
 
-  private synthesizeVideo(imagePath: string, audioPath: string, outputPath: string, onProgress?: Function) {
-    return new Promise((resolve, reject) => {
-      ffmpeg()
-        .input(imagePath).loop(10)
-        .input(audioPath)
-        .videoFilters([{ filter: 'zoompan', options: { z: 'min(zoom+0.0015,1.5)', d: '125', s: '1080x1920' } }])
-        .outputOptions(['-shortest', '-pix_fmt yuv420p'])
-        .on('progress', (p) => { if (onProgress) onProgress(Math.floor(p.percent || 0)); })
-        .on('end', resolve)
-        .on('error', reject)
-        .save(outputPath);
-    });
+  private async synthesizeVideo(imagePaths: string[], audioPath: string, outputPath: string, task: any, onProgress?: Function) {
+    const tempDir = path.join(process.cwd(), 'temp_assets');
+    if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
+
+    const localImages: string[] = [];
+    let localAudio = "";
+
+    try {
+      for (let i = 0; i < imagePaths.length; i++) {
+        const localPath = path.join(tempDir, `img_${Date.now()}_${i}.png`);
+        const res = await axios({ url: imagePaths[i], responseType: 'stream' });
+        await new Promise((rs, rj) => res.data.pipe(fs.createWriteStream(localPath)).on('finish', rs).on('error', rj));
+        localImages.push(localPath);
+      }
+
+      localAudio = path.join(tempDir, `audio_${Date.now()}.wav`);
+      const audioRes = await axios({ url: audioPath, responseType: 'stream' });
+      await new Promise((rs, rj) => audioRes.data.pipe(fs.createWriteStream(localAudio)).on('finish', rs).on('error', rj));
+
+      const duration = await new Promise<number>((res, rej) => {
+        ffmpeg.ffprobe(localAudio, (err, meta) => err ? rej(err) : res(meta.format.duration || 10));
+      });
+
+      const fps = 25;
+      const durationPerImg = duration / localImages.length;
+      const framesPerImg = Math.ceil(durationPerImg * fps);
+
+      let filterStr = "";
+      localImages.forEach((_, i) => {
+        filterStr += `[${i}:v]scale=1080:1920,zoompan=z='min(zoom+0.0015,1.5)':d=${framesPerImg}:s=1080x1920:fps=${fps},trim=duration=${durationPerImg},setpts=PTS-STARTPTS[v${i}];`;
+      });
+      filterStr += localImages.map((_, i) => `[v${i}]`).join('') + `concat=n=${localImages.length}:v=1:a=0[vout]`;
+
+      if (task.subtitleType !== "NONE") {
+         const cnText = task.title.replace(/:/g, '\\:').replace(/'/g, "'\\\\\\''");
+         const enText = (task.captionEn || "").replace(/:/g, '\\:').replace(/'/g, "'\\\\\\''");
+         
+         const splitText = (text: string) => text.split(/[，。！？,.!?\n]/).filter(s => s.trim().length > 0);
+         const cnChunks = splitText(cnText);
+         const enChunks = splitText(enText);
+         
+         const maxChunks = Math.max(cnChunks.length, enChunks.length);
+         const chunkDur = duration / (maxChunks || 1);
+
+         let subFilters = "";
+         for (let i = 0; i < maxChunks; i++) {
+            const start = i * chunkDur;
+            const end = (i + 1) * chunkDur;
+            
+            if (cnChunks[i]) {
+              const yPos = task.subtitleType === "BILIN" ? "h-260" : "h-200";
+              subFilters += `,drawtext=text='${cnChunks[i]}':fontcolor=white:fontsize=48:box=1:boxcolor=black@0.5:boxborderw=10:x=(w-text_w)/2:y=${yPos}:enable='between(t,${start},${end})'`;
+            }
+            
+            if (task.subtitleType === "BILIN" && enChunks[i]) {
+              subFilters += `,drawtext=text='${enChunks[i]}':fontcolor=yellow:fontsize=36:box=1:boxcolor=black@0.5:boxborderw=8:x=(w-text_w)/2:y=h-180:enable='between(t,${start},${end})'`;
+            }
+         }
+         if (subFilters) filterStr += `;[vout]${subFilters.substring(1)}[vsub]`;
+      }
+
+      await new Promise((resolve, reject) => {
+        const finalCmd = ffmpeg();
+        localImages.forEach(img => finalCmd.input(img).inputOptions(['-loop 1']));
+        finalCmd.input(localAudio);
+
+        finalCmd
+          .complexFilter(filterStr)
+          .outputOptions([
+            `-map ${task.subtitleType !== "NONE" ? "[vsub]" : "[vout]"}`,
+            `-map ${localImages.length}:a`,
+            '-shortest',
+            '-pix_fmt yuv420p',
+            `-r ${fps}`,
+            '-c:v libx264',
+            '-preset ultrafast',
+            '-c:a aac',
+            '-b:a 192k'
+          ])
+          .on('start', (cmdLine) => console.log(`[FFmpeg Command]: ${cmdLine}`))
+          .on('progress', (p) => onProgress?.(Math.floor(p.percent || 0)))
+          .on('end', resolve)
+          .on('error', (err) => reject(err))
+          .save(outputPath);
+      });
+
+    } finally {
+      localImages.forEach(f => { try { fs.unlinkSync(f); } catch(e) {} });
+      if (localAudio) { try { fs.unlinkSync(localAudio); } catch(e) {} }
+    }
   }
 }

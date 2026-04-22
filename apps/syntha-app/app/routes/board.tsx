@@ -16,7 +16,8 @@ import {
   ChevronDown,
   Mic,
   Video,
-  RefreshCw
+  RefreshCw,
+  Copy
 } from "lucide-react";
 import { cn } from "~/utils/ui";
 import { prisma } from "~/services/db.server";
@@ -31,7 +32,11 @@ const STAGES = [
 ];
 
 export async function loader() {
-  const tasks = await prisma.task.findMany({ orderBy: { createdAt: "desc" }, take: 15 });
+  const tasks = await prisma.task.findMany({ 
+    orderBy: { createdAt: "desc" }, 
+    take: 15,
+    include: { assets: true }
+  });
   return json({ tasks });
 }
 
@@ -53,6 +58,24 @@ export async function action({ request }: ActionFunctionArgs) {
     return json({ success: true });
   }
 
+  if (intent === "clone") {
+    const original = await prisma.task.findUnique({ where: { id: taskId } });
+    if (original) {
+       const clone = await prisma.task.create({
+         data: {
+           title: original.title,
+           captionEn: original.captionEn,
+           imagePrompt: original.imagePrompt,
+           voiceRefPath: original.voiceRefPath,
+           subtitleType: original.subtitleType,
+           status: "PENDING",
+           progress: 0
+         }
+       });
+       return json({ success: true, clonedId: clone.id });
+    }
+  }
+
   return json({ success: false });
 }
 
@@ -64,13 +87,53 @@ export default function Board() {
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [retryMenuId, setRetryMenuId] = useState<string | null>(null);
+  const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [previewGroup, setPreviewGroup] = useState<string[]>([]);
+
+  // 键盘支持
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (!previewImage || previewGroup.length <= 1) return;
+      const currentIndex = previewGroup.indexOf(previewImage);
+      if (e.key === "ArrowRight") {
+        const nextIndex = (currentIndex + 1) % previewGroup.length;
+        setPreviewImage(previewGroup[nextIndex]);
+      } else if (e.key === "ArrowLeft") {
+        const prevIndex = (currentIndex - 1 + previewGroup.length) % previewGroup.length;
+        setPreviewImage(previewGroup[prevIndex]);
+      } else if (e.key === "Escape") {
+        setPreviewImage(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [previewImage, previewGroup]);
 
   useEffect(() => {
-    const eventSource = new EventSource("/api/events");
+    // 增加时间戳防止浏览器缓存 SSE 连接
+    const eventSource = new EventSource(`/api/events?t=${Date.now()}`);
+    
     eventSource.onmessage = (event) => {
-      const update = JSON.parse(event.data);
-      setTasks((prev) => prev.map((t) => (t.id === update.taskId ? { ...t, ...update } : t)));
+      try {
+        const update = JSON.parse(event.data);
+        console.log("SSE Update Received:", update);
+        setTasks((prev) => prev.map((t) => {
+           if (t.id === update.taskId) {
+             // 智能合并资产，防止重复
+             const existingAssetIds = new Set(t.assets.map((a:any) => a.id));
+             const newAssets = (update.assets || []).filter((na:any) => !existingAssetIds.has(na.id));
+             return { ...t, ...update, assets: [...t.assets, ...newAssets] };
+           }
+           return t;
+        }));
+      } catch (e) {}
     };
+
+    // 监听心跳
+    eventSource.addEventListener("ping", () => {
+      console.log("SSE Heartbeat...");
+    });
+
     return () => eventSource.close();
   }, []);
 
@@ -81,6 +144,14 @@ export default function Board() {
     formData.append("taskId", taskId);
     formData.append("intent", "retry");
     formData.append("startFrom", startFrom);
+    fetcher.submit(formData, { method: "post" });
+    setRetryMenuId(null);
+  };
+
+  const handleClone = (taskId: string) => {
+    const formData = new FormData();
+    formData.append("taskId", taskId);
+    formData.append("intent", "clone");
     fetcher.submit(formData, { method: "post" });
     setRetryMenuId(null);
   };
@@ -105,18 +176,18 @@ export default function Board() {
           <div key={task.id} className="group relative bg-white/60 dark:bg-slate-900/40 backdrop-blur-xl border border-slate-200 dark:border-white/5 rounded-[2.5rem] p-10 shadow-2xl transition-all duration-500 hover:shadow-blue-500/10 overflow-visible">
             
             <div className="absolute top-8 right-8 flex items-center gap-3 z-[60]">
-               {(task.status === "FAILED" || task.status === "COMPLETED") && (
-                 <div className="relative">
-                    <button onClick={() => setRetryMenuId(retryMenuId === task.id ? null : task.id)} className="p-3 bg-blue-500/10 text-blue-500 hover:bg-blue-500 hover:text-white rounded-xl transition-all border border-blue-500/20"><RotateCcw className="w-4 h-4" /></button>
-                    {retryMenuId === task.id && (
-                      <div className="absolute right-0 top-full mt-3 w-56 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-2 animate-in slide-in-from-top-2 duration-200 z-[100]">
-                         <button onClick={() => handleRetry(task.id, "IMAGE_GEN")} className="w-full flex items-center gap-3 p-3 hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl text-left"><RefreshCw className="w-4 h-4 text-blue-500" /><div><p className="text-[10px] font-black uppercase">Re-Generate Image</p></div></button>
-                         <button onClick={() => handleRetry(task.id, "AUDIO_GEN")} className="w-full flex items-center gap-3 p-3 hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl text-left border-t border-slate-100 dark:border-white/5"><Mic className="w-4 h-4 text-orange-500" /><div><p className="text-[10px] font-black uppercase">Re-Synthesis Voice</p></div></button>
-                         <button onClick={() => handleRetry(task.id, "VIDEO_SYNTH")} className="w-full flex items-center gap-3 p-3 hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl text-left border-t border-slate-100 dark:border-white/5"><Video className="w-4 h-4 text-emerald-500" /><div><p className="text-[10px] font-black uppercase">Re-Render Video</p></div></button>
-                      </div>
-                    )}
-                 </div>
-               )}
+               <div className="relative">
+                  <button onClick={() => setRetryMenuId(retryMenuId === task.id ? null : task.id)} className="p-3 bg-blue-500/10 text-blue-500 hover:bg-blue-500 hover:text-white rounded-xl transition-all border border-blue-500/20 shadow-sm"><RotateCcw className="w-4 h-4" /></button>
+                  {retryMenuId === task.id && (
+                    <div className="absolute right-0 top-full mt-3 w-56 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-2 animate-in slide-in-from-top-2 duration-200 z-[100]">
+                       <div className="px-3 py-2 mb-1 border-b border-slate-100 dark:border-white/5"><p className="text-[9px] font-black text-slate-400 uppercase tracking-tighter">Manual_Stage_Override</p></div>
+                       <button onClick={() => handleClone(task.id)} className="w-full flex items-center gap-3 p-3 hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl text-left"><Copy className="w-4 h-4 text-purple-500" /><div><p className="text-[10px] font-black uppercase">Clone Task</p></div></button>
+                       <button onClick={() => handleRetry(task.id, "IMAGE_GEN")} className="w-full flex items-center gap-3 p-3 hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl text-left border-t border-slate-100 dark:border-white/5"><RefreshCw className="w-4 h-4 text-blue-500" /><div><p className="text-[10px] font-black uppercase">Run: Image_Gen</p></div></button>
+                       <button onClick={() => handleRetry(task.id, "AUDIO_GEN")} className="w-full flex items-center gap-3 p-3 hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl text-left border-t border-slate-100 dark:border-white/5"><Mic className="w-4 h-4 text-orange-500" /><div><p className="text-[10px] font-black uppercase">Run: Audio_Gen</p></div></button>
+                       <button onClick={() => handleRetry(task.id, "VIDEO_SYNTH")} className="w-full flex items-center gap-3 p-3 hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl text-left border-t border-slate-100 dark:border-white/5"><Video className="w-4 h-4 text-emerald-500" /><div><p className="text-[10px] font-black uppercase">Run: Video_Synth</p></div></button>
+                    </div>
+                  )}
+               </div>
                <div className="relative">
                   {confirmDeleteId === task.id ? (
                     <div className="absolute right-0 top-0 flex flex-col bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-4 w-48 animate-in zoom-in-95 duration-200">
@@ -160,13 +231,13 @@ export default function Board() {
                     </div>
                     <button 
                       onClick={() => {
-                        const failedStage = task.errorMessage?.includes("|") ? task.errorMessage.split("|")[0] : "IMAGE_GEN";
+                        const failedStage = task.errorMessage?.startsWith("ERROR|") ? task.errorMessage.split("|")[1] : "IMAGE_GEN";
                         handleRetry(task.id, failedStage);
                       }}
                       className="w-full py-3 bg-red-500 text-white rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-red-600 transition-all shadow-lg shadow-red-500/20"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
-                      Retry_{task.errorMessage?.includes("|") ? task.errorMessage.split("|")[0] : "FAILED_PHASE"}
+                      Retry_{task.errorMessage?.startsWith("ERROR|") ? task.errorMessage.split("|")[1] : "FAILED_PHASE"}
                     </button>
                   </div> 
                 )}
@@ -176,25 +247,91 @@ export default function Board() {
                 <div className="absolute left-[34px] top-4 bottom-4 w-px bg-slate-200 dark:bg-white/5" />
                 <div className="space-y-12 relative">
                   {STAGES.map((stage, idx) => {
-                    const stageThreshold = ((idx + 1) / STAGES.length) * 100;
-                    const isCompleted = task.status === "COMPLETED" || task.progress >= stageThreshold;
-                    const isCurrent = task.status === stage.id || (task.status === "PENDING" && idx === 0);
+                    // 解析当前真正运行或失败的阶段
+                    let effectiveStatus = task.status;
+                    if (task.status === "FAILED") {
+                      if (task.errorMessage?.startsWith("ERROR|")) {
+                        effectiveStatus = task.errorMessage.split("|")[1];
+                      } else {
+                        // 容错逻辑：根据进度百分比推断失败阶段
+                        if (task.progress >= 70) effectiveStatus = "VIDEO_SYNTH";
+                        else if (task.progress >= 40) effectiveStatus = "AUDIO_GEN";
+                        else effectiveStatus = "IMAGE_GEN";
+                      }
+                    }
+
+                    const currentStageIdx = STAGES.findIndex(s => s.id === effectiveStatus);
+                    const isCompleted = task.status === "COMPLETED" || currentStageIdx > idx;
+                    const isCurrent = effectiveStatus === stage.id || (task.status === "PENDING" && idx === 0);
+                    const isFailedStage = task.status === "FAILED" && effectiveStatus === stage.id;
                     
                     // 动态文案逻辑
-                    let displayDesc = isCurrent && task.message ? task.message : (isCompleted ? stage.done : stage.idle);
-                    
-                    // 如果实时消息没有收到（比如刷新），尝试从 errorMessage 解析 STATUS| 消息
-                    if (isCurrent && !task.message && task.errorMessage?.startsWith("STATUS|")) {
-                      displayDesc = task.errorMessage.split("STATUS|")[1];
+                    let displayDesc = stage.idle;
+                    if (isCompleted) {
+                      displayDesc = stage.done;
+                    } else if (isCurrent) {
+                      displayDesc = task.message || stage.idle;
                     }
+                    
+                    // 如果是正在运行的阶段且没有实时 message，尝试从持久化中恢复
+                    if (isCurrent && !task.message && task.errorMessage?.startsWith("STATUS|")) {
+                      const parts = task.errorMessage.split("|");
+                      displayDesc = parts[1];
+                    } else if (isFailedStage && task.errorMessage?.startsWith("ERROR|")) {
+                      // 失败阶段显示具体错误
+                      displayDesc = task.errorMessage.split("|")[2] || "Unknown Node Fault";
+                    }
+
+                    let displaySubProgress = isCurrent ? task.subProgress : undefined;
+                    if (isCurrent && !task.message && task.errorMessage?.startsWith("STATUS|")) {
+                       const parts = task.errorMessage.split("|");
+                       displaySubProgress = parts[2] !== undefined ? parseInt(parts[2], 10) : undefined;
+                    }
+
+                    const showProgressBar = isCurrent && !isFailedStage && displaySubProgress !== undefined && !isNaN(displaySubProgress) && task.status !== "COMPLETED";
+
+                    // 阶段产物预览逻辑 (增加空值保护)
+                    const assets = task.assets || [];
+                    const imageAssets = assets.filter((a:any) => a.type.startsWith("IMAGE")).sort((a:any, b:any) => a.type.localeCompare(b.type));
+                    const audioAsset = assets.find((a:any) => a.type === "AUDIO");
 
                     return (
                       <div key={stage.id} className="flex gap-8 group">
-                        <div className="relative z-10"><div className={cn("w-10 h-10 rounded-2xl flex items-center justify-center transition-all duration-700 border-2 shadow-lg", isCompleted ? "bg-emerald-500 border-emerald-400 text-white rotate-[360deg] shadow-emerald-500/20 scale-110" : isCurrent ? "bg-blue-600 border-blue-400 text-white animate-pulse shadow-blue-500/30 scale-110" : "bg-slate-50 dark:bg-black/20 border-slate-200 dark:border-white/5 text-slate-400")}>{isCompleted ? <CheckCircle2 className="w-5 h-5" /> : isCurrent ? <Loader2 className="w-5 h-5 animate-spin" /> : <Circle className="w-4 h-4 fill-current opacity-20" />}</div></div>
+                        <div className="relative z-10"><div className={cn("w-10 h-10 rounded-2xl flex items-center justify-center transition-all duration-700 border-2 shadow-lg", isCompleted ? "bg-emerald-500 border-emerald-400 text-white rotate-[360deg] shadow-emerald-500/20 scale-110" : isCurrent ? (isFailedStage ? "bg-red-500 border-red-400 text-white" : "bg-blue-600 border-blue-400 text-white animate-pulse shadow-blue-500/30 scale-110") : "bg-slate-50 dark:bg-black/20 border-slate-200 dark:border-white/5 text-slate-400")}>{isCompleted ? <CheckCircle2 className="w-5 h-5" /> : isCurrent ? (isFailedStage ? <X className="w-5 h-5" /> : <Loader2 className="w-5 h-5 animate-spin" />) : <Circle className="w-4 h-4 fill-current opacity-20" />}</div></div>
                         <div className="flex-1 pt-1 space-y-3">
-                          <h4 className={cn("font-black text-[10px] uppercase tracking-[0.2em] transition-colors", isCompleted ? "text-emerald-500" : isCurrent ? "text-blue-500" : "text-slate-500")}>{stage.label}</h4>
+                          <h4 className={cn("font-black text-[10px] uppercase tracking-[0.2em] transition-colors", isCompleted ? "text-emerald-500" : isCurrent ? (isFailedStage ? "text-red-500" : "text-blue-500") : "text-slate-500")}>{stage.label}</h4>
                           <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium leading-relaxed max-w-sm italic">{displayDesc}</p>
-                          {isCurrent && task.subProgress !== undefined && task.status !== "COMPLETED" && ( <div className="w-full max-w-xs space-y-1.5 animate-in fade-in slide-in-from-left-2 duration-500"><div className="flex justify-between text-[9px] font-black text-blue-500/80 uppercase"><span>Node_Phase_Progress</span><span>{task.subProgress}%</span></div><div className="w-full h-1 bg-slate-100 dark:bg-white/5 rounded-full overflow-hidden shadow-inner"><div className="h-full bg-blue-500 transition-all duration-500 ease-out" style={{ width: `${task.subProgress}%` }} /></div></div> )}
+                          
+                          {/* 图片预览区域 */}
+                          {stage.id === "IMAGE_GEN" && imageAssets.length > 0 && (isCompleted || isCurrent) && (
+                            <div className="flex flex-wrap gap-2 mt-4 animate-in fade-in zoom-in-95 duration-500">
+                               {imageAssets.map((img:any) => (
+                                 <div 
+                                   key={img.id} 
+                                   onClick={() => {
+                                      setPreviewGroup(imageAssets.map((a:any) => a.filePath));
+                                      setPreviewImage(img.filePath);
+                                   }}
+                                   className="w-12 h-12 rounded-lg bg-slate-900 overflow-hidden cursor-zoom-in border border-white/5 hover:scale-110 transition-transform shadow-lg"
+                                 >
+                                    <img src={`/resources/asset?path=${encodeURIComponent(img.filePath)}`} className="w-full h-full object-cover opacity-80 hover:opacity-100" alt="" />
+                                 </div>
+                               ))}
+                            </div>
+                          )}
+
+                          {/* 音频预览区域 */}
+                          {stage.id === "AUDIO_GEN" && audioAsset && (isCompleted || isCurrent) && (
+                            <div className="mt-4 animate-in fade-in slide-in-from-top-2 duration-500">
+                               <audio 
+                                 src={`/resources/asset?path=${encodeURIComponent(audioAsset.filePath)}`} 
+                                 controls 
+                                 className="h-8 w-full max-w-[240px] opacity-60 hover:opacity-100 transition-opacity" 
+                               />
+                            </div>
+                          )}
+
+                          {showProgressBar && ( <div className="w-full max-w-xs space-y-1.5 animate-in fade-in slide-in-from-left-2 duration-500"><div className="flex justify-between text-[9px] font-black text-blue-500/80 uppercase"><span>Node_Phase_Progress</span><span>{displaySubProgress}%</span></div><div className="w-full h-1 bg-slate-100 dark:bg-white/5 rounded-full overflow-hidden shadow-inner"><div className="h-full bg-blue-500 transition-all duration-500 ease-out" style={{ width: `${displaySubProgress}%` }} /></div></div> )}
                         </div>
                       </div>
                     );
@@ -205,6 +342,48 @@ export default function Board() {
           </div>
         ))}
       </div>
+      {/* 大图预览 Modal (支持轮播) */}
+      {previewImage && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center p-12">
+           <div className="absolute inset-0 bg-slate-950/90 backdrop-blur-xl" onClick={() => setPreviewImage(null)} />
+           
+           <div className="relative max-w-4xl w-full aspect-video bg-black rounded-3xl overflow-hidden shadow-2xl border border-white/10 animate-in zoom-in-95 duration-300">
+              <button onClick={() => setPreviewImage(null)} className="absolute top-6 right-6 p-2 bg-black/50 rounded-full text-white hover:bg-white/10 transition-all z-20"><X className="w-6 h-6" /></button>
+              
+              {/* 导航按钮 */}
+              {previewGroup.length > 1 && (
+                <>
+                  <button 
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const idx = previewGroup.indexOf(previewImage);
+                      setPreviewImage(previewGroup[(idx - 1 + previewGroup.length) % previewGroup.length]);
+                    }}
+                    className="absolute left-6 top-1/2 -translate-y-1/2 p-4 bg-white/5 hover:bg-white/10 text-white rounded-full transition-all z-20"
+                  >
+                    <ChevronDown className="w-8 h-8 rotate-90" />
+                  </button>
+                  <button 
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const idx = previewGroup.indexOf(previewImage);
+                      setPreviewImage(previewGroup[(idx + 1) % previewGroup.length]);
+                    }}
+                    className="absolute right-6 top-1/2 -translate-y-1/2 p-4 bg-white/5 hover:bg-white/10 text-white rounded-full transition-all z-20"
+                  >
+                    <ChevronDown className="w-8 h-8 -rotate-90" />
+                  </button>
+                  <div className="absolute bottom-6 left-1/2 -translate-x-1/2 px-4 py-2 bg-black/50 rounded-full text-[10px] font-black text-white uppercase tracking-widest z-20">
+                    {previewGroup.indexOf(previewImage) + 1} / {previewGroup.length}
+                  </div>
+                </>
+              )}
+
+              <img src={`/resources/asset?path=${encodeURIComponent(previewImage)}`} className="w-full h-full object-contain relative z-10" alt="" />
+           </div>
+        </div>
+      )}
+
       <style dangerouslySetInnerHTML={{ __html: `@keyframes shimmer { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } } .animate-shimmer { animation: shimmer 2s infinite; }`}} />
     </div>
   );

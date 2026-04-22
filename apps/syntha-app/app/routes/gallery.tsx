@@ -47,48 +47,73 @@ export default function Gallery() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-10">
-        {tasks.map((task) => {
-          const videoAsset = task.assets.find(a => a.type === "VIDEO");
-          const imageAsset = task.assets.find(a => a.type === "IMAGE");
-          
-          return (
-            <div key={task.id} className="group bg-white/60 dark:bg-slate-900/40 backdrop-blur-xl border border-slate-200 dark:border-white/5 rounded-[2.5rem] overflow-hidden shadow-2xl transition-all hover:translate-y-[-4px]">
-              {/* Thumbnail with Play Trigger */}
-              <div 
-                className="relative aspect-[9/16] bg-slate-950 cursor-pointer overflow-hidden"
-                onClick={() => videoAsset && setPreviewVideo(videoAsset.filePath)}
-              >
-                {imageAsset ? (
-                  <img 
-                    src={`/resources/asset?path=${encodeURIComponent(imageAsset.filePath)}`}
-                    className="w-full h-full object-cover opacity-60 group-hover:opacity-80 transition-all duration-700 group-hover:scale-110"
-                    alt={task.title}
-                  />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center"><FileVideo className="w-12 h-12 text-slate-800" /></div>
-                )}
-                <div className="absolute inset-0 flex items-center justify-center">
-                  <div className="w-20 h-20 bg-white/10 backdrop-blur-xl border border-white/20 rounded-full flex items-center justify-center shadow-2xl scale-90 group-hover:scale-100 transition-transform duration-500">
-                    <Play className="w-8 h-8 text-white fill-current ml-1" />
-                  </div>
-                </div>
-              </div>
-
-              <div className="p-8 space-y-6">
-                <h3 className="text-lg font-black leading-tight line-clamp-2">{task.title}</h3>
-                <div className="flex gap-3">
-                   <button className="flex-1 py-4 bg-slate-100 dark:bg-white/5 rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-slate-200 transition-colors flex items-center justify-center gap-2">
-                      <Download className="w-4 h-4" /> Download
-                   </button>
-                   <button className="p-4 bg-blue-600 hover:bg-blue-500 text-white rounded-2xl transition-all shadow-lg shadow-blue-500/20">
-                      <Share2 className="w-5 h-5" />
-                   </button>
-                </div>
-              </div>
-            </div>
-          );
-        })}
+      <div className="bg-white/60 dark:bg-slate-900/40 backdrop-blur-xl border border-slate-200 dark:border-white/5 rounded-[2.5rem] overflow-hidden shadow-2xl">
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse">
+            <thead>
+              <tr className="border-b border-slate-100 dark:border-white/5 text-[10px] font-black uppercase text-slate-400 tracking-[0.2em]">
+                <th className="px-8 py-6 text-left w-24">Preview</th>
+                <th className="px-6 py-6 text-left">Task Title / ID</th>
+                <th className="px-6 py-6 text-left w-40">Created At</th>
+                <th className="px-8 py-6 text-right w-48">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-white/5">
+              {tasks.map((task) => {
+                const videoAsset = task.assets.find(a => a.type === "VIDEO");
+                const imageAsset = task.assets.find(a => a.type.startsWith("IMAGE"));
+                
+                return (
+                  <tr key={task.id} className="group hover:bg-slate-50/50 dark:hover:bg-white/5 transition-colors">
+                    <td className="px-8 py-4">
+                       <div 
+                         className="relative w-16 h-16 rounded-xl bg-slate-950 overflow-hidden cursor-pointer shadow-lg group-hover:scale-110 transition-all duration-500"
+                         onClick={() => videoAsset && setPreviewVideo(videoAsset.filePath)}
+                       >
+                         {imageAsset ? (
+                           <img 
+                             src={`/resources/asset?path=${encodeURIComponent(imageAsset.filePath)}`}
+                             className="w-full h-full object-cover opacity-80"
+                             alt=""
+                           />
+                         ) : (
+                           <div className="w-full h-full flex items-center justify-center"><FileVideo className="w-6 h-6 text-slate-700" /></div>
+                         )}
+                         <div className="absolute inset-0 flex items-center justify-center bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <Play className="w-5 h-5 text-white fill-current" />
+                         </div>
+                       </div>
+                    </td>
+                    <td className="px-6 py-4">
+                       <div className="flex flex-col gap-1">
+                          <span className="text-sm font-black text-slate-800 dark:text-slate-100 leading-tight line-clamp-1">{task.title}</span>
+                          <span className="text-[9px] font-mono font-bold text-slate-400 uppercase tracking-tighter">{task.id}</span>
+                       </div>
+                    </td>
+                    <td className="px-6 py-4">
+                       <span className="text-[10px] font-bold text-slate-500">{new Date(task.createdAt).toLocaleString()}</span>
+                    </td>
+                    <td className="px-8 py-4 text-right">
+                       <div className="flex gap-2 justify-end">
+                          <a 
+                            href={`/resources/asset?path=${encodeURIComponent(videoAsset?.filePath || '')}&download=1`} 
+                            download 
+                            className="p-2.5 bg-slate-100 dark:bg-white/5 text-slate-500 hover:text-slate-900 dark:hover:text-white rounded-lg transition-all"
+                            title="Download"
+                          >
+                             <Download className="w-4 h-4" />
+                          </a>
+                          <button className="p-2.5 bg-blue-500/10 text-blue-500 hover:bg-blue-500 hover:text-white rounded-lg transition-all shadow-sm">
+                             <Share2 className="w-4 h-4" />
+                          </button>
+                       </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {/* Video Preview Modal */}

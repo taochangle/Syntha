@@ -65,27 +65,22 @@ export function UIShell({ children, config, vocalCount = 0 }: UIShellProps) {
   const [nodeStatus, setNodeStatus] = useState({ comfy: false, tts: false });
   
   useEffect(() => {
-    if (!config?.comfyUrl) return;
     const checkNodes = async () => {
       try {
-        await fetch(config.comfyUrl!, { mode: 'no-cors' });
-        setNodeStatus(prev => ({ ...prev, comfy: true }));
-      } catch {
-        setNodeStatus(prev => ({ ...prev, comfy: false }));
-      }
-      if (config?.ttsUrl) {
-        try {
-          await fetch(config.ttsUrl!, { mode: 'no-cors' });
-          setNodeStatus(prev => ({ ...prev, tts: true }));
-        } catch {
-          setNodeStatus(prev => ({ ...prev, tts: false }));
+        const res = await fetch("/api/nodes-status");
+        if (res.ok) {
+          const data = await res.json();
+          setNodeStatus(data);
         }
+      } catch (e) {
+        console.warn("Heartbeat failed", e);
       }
     };
+    
     checkNodes();
     const timer = setInterval(checkNodes, 20000);
     return () => clearInterval(timer);
-  }, [config]);
+  }, []);
 
   if (!isInitialized) return null;
 
