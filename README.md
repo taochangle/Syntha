@@ -1,39 +1,74 @@
-# Syntha - AI 视频创作工厂
+# Syntha - AI Video Factory / AI 视频创作工厂
 
-Syntha 是一个集成了 ComfyUI、Edge-TTS 和 MiniMax 的全自动短视频生产系统。
+[English](#english) | [简体中文](#chinese)
 
-## 🚀 快速开始
+---
 
-1. 启动所有后端服务与前端：
+<a name="english"></a>
+## English
+
+Syntha is a high-performance, automated AI video orchestration platform designed to streamline the production of short-form content. By integrating cutting-edge AI models for script writing, visual generation, and audio synthesis, Syntha transforms raw ideas into polished cinematic videos with a single click.
+
+### 🌟 Key Features
+- **Multi-Scene Generation**: Intelligent decomposition of scripts into sequential visual prompts for consistent storytelling.
+- **Dynamic Cinematic Synthesis**: Advanced FFmpeg engine with smooth transitions (Zoompan) and automatic audio-visual alignment.
+- **Smart Audio Pipeline**: 
+  - **Edge-TTS**: High-fidelity voice synthesis with multi-language support.
+  - **MiniMax BGM**: AI-generated stylized background music.
+  - **Audio Ducking**: Pro-level mixing that automatically lowers BGM volume during narration.
+- **Magic Brain**: AI-powered script expansion and "Director Mode" for automated prompt engineering.
+- **Bilingual Subtitles**: Automatic CJK-supported hard-coded subtitles with built-in translation.
+
+### 🚀 Quick Start
+1. **Launch Services**: Start the entire cluster (Frontend, LLM, TTS, Media) with a single command:
    ```bash
    ./dev.sh up
    ```
+2. **Access Dashboard**: Open [http://localhost:8102](http://localhost:8102) in your browser.
 
-2. 访问前端：`http://localhost:8102`
+### 🏗 Architecture
+- **Frontend**: Remix (React) + Vite + Tailwind CSS.
+- **Orchestration**: Node.js `TaskCoordinator` with real-time SSE progress tracking.
+- **AI Services**: Python FastAPI microservices (LLM, TTS, BGM).
+- **Storage**: S3-compatible (RustFS/MinIO) for immutable asset persistence.
+- **Database**: SQLite (Prisma) with WAL mode enabled for high concurrency.
 
-## ⚠️ 关键架构约束 (必读)
+---
 
-### 1. 数据库唯一性
-- **唯一数据源**：项目根目录下的 `dev.db` 是整个系统的唯一数据库文件。
-- **严禁使用其他路径**：任何子目录（如 `apps/syntha-app/prisma/dev.db`）下的数据库文件均为误生成，应立即删除。
-- **环境配置**：`.env` 文件中的 `DATABASE_URL` 必须指向根目录数据库。在执行 Prisma 指令时，务必注意当前工作目录。
+<a name="chinese"></a>
+## 简体中文
 
-### 2. 服务端口分配
-- **TTS Service**: 8100
-- **LLM Service**: 8101
-- **Media (BGM) Service**: 8104
-- **Frontend App**: 8102
+Syntha 是一个高性能、全自动的 AI 视频编排平台，专为短视频内容的高效生产而设计。通过集成顶尖的脚本撰写、图像生成和音频合成 AI 模型，Syntha 能将原始创意一键转化为制作精良的电影感视频。
 
-## 🛠 开发维护
+### 🌟 核心特性
+- **多场景序列生成**：智能拆解文案，生成连续的分镜头提示词，确保故事连贯性。
+- **动态电影感合成**：基于 FFmpeg 的高级合成引擎，支持平滑缩放转场（Zoompan）及音画自动对齐。
+- **智能音频链路**：
+  - **Edge-TTS**：高保真语音合成，支持多国语言。
+  - **MiniMax BGM**：AI 创作风格化背景音乐。
+  - **自动闪避 (Ducking)**：专业级混音，解说人声出现时 BGM 自动压低。
+- **智写大脑 (Magic Brain)**：AI 文案扩写与“导演模式”，实现全自动分镜提示词工程。
+- **智能双语字幕**：支持 CJK 字库的硬烧录字幕，集成一键中英翻译。
 
-### 数据库迁移
-如果你修改了 `schema.prisma`，请在 `apps/syntha-app` 目录下执行：
-```bash
-# 确保 DATABASE_URL 指向正确的位置
-export DATABASE_URL="file:../../../dev.db"
-npx prisma db push
-```
+### 🚀 快速开始
+1. **启动服务**：通过一键脚本启动所有后端集群与前端：
+   ```bash
+   ./dev.sh up
+   ```
+2. **访问系统**：在浏览器打开 [http://localhost:8102](http://localhost:8102)。
 
-### 增加音色或 BGM 
-- 音色信息存储在 `Vocal` 表。
-- 背景音乐由 MiniMax 异步生成并记录在 `Bgm` 表。
+### 🏗 架构设计
+- **前端**：Remix (React) + Vite + Tailwind CSS。
+- **编排层**：Node.js `TaskCoordinator` 配合 SSE 实现毫秒级进度同步。
+- **AI 服务**：基于 Python FastAPI 的微服务集群 (LLM, TTS, BGM)。
+- **存储**：支持 S3 协议的对象存储 (RustFS/MinIO)，确保资产持久化。
+- **数据库**：SQLite (Prisma)，默认开启 WAL 模式以支持多服务高并发读写。
+
+---
+
+### ⚠️ Infrastructure Constraints / 基础架构约束
+- **Database**: All services must connect to the absolute path of `dev.db` at the project root to prevent multi-instance database creation.
+- **Ports**: TTS (8100), LLM (8101), Media (8104), Web (8102).
+- **Temp Files**: All intermediate processing is handled in the system's temporary directory to ensure filesystem safety.
+
+**数据库说明**：所有服务必须连接至项目根目录下的 `dev.db` 绝对路径，严禁在子目录下误创数据库。
