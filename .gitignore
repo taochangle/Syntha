@@ -1,17 +1,50 @@
-node_modules
+# Dependency directories
+node_modules/
+.venv/
+.python-version
+__pycache__/
+
+# OS files
 .DS_Store
-dist
-build
-.cache
+Thumbs.db
+
+# Build and cache
+dist/
+build/
+.cache/
+.npm
+.eslintcache
+
+# Environment and secrets
 .env
+.env.*
+!.env.example
+
+# Databases and temporary SQLite files
 *.db
-*.db-journal
-/apps/syntha-app/public/build
-/apps/syntha-app/.cache
-/apps/syntha-app/build
-/apps/syntha-app/prisma/dev.db
-/apps/ai-services/f5-tts-api/.venv
-/apps/ai-services/f5-tts-api/__pycache__
-assets/outputs
-assets/sessions
-logs
+*.db-*
+dev.db
+dev.db-shm
+dev.db-wal
+dev.db-journal
+
+# Project specific temporary assets
+/apps/syntha-app/public/build/
+/apps/syntha-app/.cache/
+/apps/syntha-app/build/
+/apps/syntha-app/temp_renders/
+/apps/syntha-app/temp_assets/
+*.mp4
+*.wav
+*.png
+*.jpg
+*.jpeg
+
+# Logs
+logs/
+*.log
+
+# Recovery and helper scripts
+apps/syntha-app/app/services/check_bgm.js
+apps/syntha-app/app/services/recover_data.js
+apps/syntha-app/app/services/restore_db.js
