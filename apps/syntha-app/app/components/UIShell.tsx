@@ -10,6 +10,7 @@ import {
   Languages,
   Cpu,
   Waves,
+  Music,
   X,
   RefreshCcw,
   CheckCircle2
@@ -134,7 +135,12 @@ export function UIShell({ children, config, vocalCount = 0 }: UIShellProps) {
                      <span className={cn(nodeStatus.comfy ? "text-emerald-500" : "text-red-500")}>{getPort(config?.comfyUrl)}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                     <div className="flex items-center gap-2 text-slate-400"><Waves className={cn("w-3.5 h-3.5", nodeStatus.tts ? "text-emerald-500" : "text-red-500")} /> EdgeTTS</div>                     <span className={cn(nodeStatus.tts ? "text-emerald-500" : "text-red-500")}>{getPort(config?.ttsUrl)}</span>
+                     <div className="flex items-center gap-2 text-slate-400"><Waves className={cn("w-3.5 h-3.5", nodeStatus.tts ? "text-emerald-500" : "text-red-500")} /> EdgeTTS</div>
+                     <span className={cn(nodeStatus.tts ? "text-emerald-500" : "text-red-500")}>{getPort(config?.ttsUrl)}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                     <div className="flex items-center gap-2 text-slate-400"><Music className={cn("w-3.5 h-3.5", nodeStatus.media ? "text-emerald-500" : "text-red-500")} /> Media</div>
+                     <span className={cn(nodeStatus.media ? "text-emerald-500" : "text-red-500")}>{getPort(config?.llmUrl?.replace(":8101", ":8104"))}</span>
                   </div>
                </div>
             </div>

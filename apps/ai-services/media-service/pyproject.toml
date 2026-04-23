@@ -1,0 +1,12 @@
+[project]
+name = "media-service"
+version = "0.1.0"
+description = "BGM Generation Service for Syntha"
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "httpx",
+    "python-dotenv",
+    "pydantic"
+]
+requires-python = ">=3.10"

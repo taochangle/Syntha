@@ -1,6 +1,9 @@
 import os
 import uuid
 import httpx
+import tempfile
+import binascii
+import re
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from typing import Optional
@@ -19,7 +22,7 @@ app = FastAPI(title="Syntha Media Service (MiniMax BGM)")
 
 class BGMRequest(BaseModel):
     prompt: str
-    model: str = "music-01"
+    model: str = "music-2.6"
 
 @app.post("/generate_bgm")
 async def generate_bgm(request: BGMRequest):
@@ -32,43 +35,76 @@ async def generate_bgm(request: BGMRequest):
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json"
     }
+    
     payload = {
         "model": request.model,
         "prompt": request.prompt,
         "is_instrumental": True,
-        "audio_setting": {"format": "mp3"}
+        "output_format": "url", 
+        "audio_setting": {
+            "sample_rate": 44100,
+            "bitrate": 256000,
+            "format": "mp3"
+        }
     }
 
     try:
-        logger.info(f"Generating BGM for prompt: {request.prompt}")
-        async with httpx.AsyncClient(timeout=120.0) as client:
+        logger.info(f"Generating BGM with model {request.model} for prompt: {request.prompt}")
+        async with httpx.AsyncClient(timeout=300.0) as client:
             response = await client.post(url, headers=headers, json=payload)
             response.raise_for_status()
             data = response.json()
 
             if data.get("base_resp", {}).get("status_code") != 0:
                 error_msg = data.get("base_resp", {}).get("status_msg", "Unknown API error")
-                logger.error(f"MiniMax API logic error: {error_msg}")
                 raise HTTPException(status_code=500, detail=error_msg)
 
-            # 返回 MiniMax 的原始音频 URL，由 Node.js 后端转存
-            return {
-                "audio_url": data["data"]["audio_url"],
-                "duration": data.get("extra_info", {}).get("music_duration"),
-                "status": "success"
-            }
+            # 智能提取音频 (MiniMax 有时把 URL 塞进 data.audio)
+            audio_url = data.get("data", {}).get("audio_url")
+            audio_raw = data.get("data", {}).get("audio")
+            
+            if not audio_url and audio_raw and audio_raw.startswith("http"):
+                audio_url = audio_raw
+                logger.info(f"MiniMax returned URL inside 'audio' field: {audio_url}")
 
-    except httpx.HTTPStatusError as e:
-        logger.error(f"HTTP error occurred: {e.response.text}")
-        raise HTTPException(status_code=e.response.status_code, detail=str(e))
+            if audio_url:
+                return {
+                    "audio_url": audio_url,
+                    "duration": data.get("extra_info", {}).get("music_duration", 0) / 1000,
+                    "type": "url"
+                }
+            
+            if audio_raw:
+                # 只有非 URL 时才当做 Hex 处理
+                import binascii
+                import re
+                logger.info(f"MiniMax returned raw Hex data, length: {len(audio_raw)}")
+                hex_cleaned = re.sub(r'[^0-9a-fA-F]', '', audio_raw)
+                if len(hex_cleaned) % 2 != 0:
+                    hex_cleaned += "0"
+                
+                binary_data = binascii.unhexlify(hex_cleaned)
+                file_name = f"syntha_bgm_raw_{uuid.uuid4()}.mp3"
+                file_path = os.path.join(tempfile.gettempdir(), file_name)
+                
+                with open(file_path, "wb") as f:
+                    f.write(binary_data)
+                
+                if len(binary_data) < 1000:
+                    raise HTTPException(status_code=500, detail="Generated audio data too small")
+
+                return {
+                    "local_path": str(file_path),
+                    "duration": data.get("extra_info", {}).get("music_duration", 0) / 1000,
+                    "type": "raw"
+                }
+            
+            raise HTTPException(status_code=500, detail="MiniMax returned no audio content")
+
     except Exception as e:
-        logger.error(f"Unexpected error: {str(e)}")
+        logger.error(f"BGM Error: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/health")
 async def health():
     return {"status": "online", "service": "media-service"}
-
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(app, host="127.0.0.1", port=8102)

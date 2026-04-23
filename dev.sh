@@ -6,8 +6,8 @@ SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 # --- Configuration ---
 LLM_PORT=8101
 TTS_PORT=8100
-MEDIA_PORT=8102
-FRONTEND_PORT=8103
+MEDIA_PORT=8104
+FRONTEND_PORT=8102
 FRONTEND_DIR="$SCRIPT_DIR/apps/syntha-app"
 LLM_DIR="$SCRIPT_DIR/apps/ai-services/llm-service"
 TTS_DIR="$SCRIPT_DIR/apps/ai-services/edge-tts-api"

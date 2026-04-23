@@ -1,84 +1,39 @@
-# Syntha - AI Video Orchestration Platform
+# Syntha - AI 视频创作工厂
 
-Syntha is a monorepo platform designed for automated video creation, integrating LLM-based script optimization, ComfyUI image generation, and F5-TTS/Edge-TTS voice synthesis.
+Syntha 是一个集成了 ComfyUI、Edge-TTS 和 MiniMax 的全自动短视频生产系统。
 
-## 🏗 Project Architecture
+## 🚀 快速开始
 
-```mermaid
-graph TD
-    A[syntha-app: Remix/Vite] -->|Optimizes Script| B[llm-service: Python/Ollama]
-    A -->|Generates Assets| C[edge-tts-api: Python/Boto3]
-    A -->|Renders Visuals| D[ComfyUI Node]
-    C -->|Uploads| E[RustFS: S3 Compatible Storage]
-    A -->|Coordinates| F[TaskCoordinator: Server-side]
-    F -->|Final Synthesis| G[FFmpeg]
-```
-
-## 🛠 Tech Stack
-
-### Frontend & Orchestration (`apps/syntha-app`)
-- **Framework**: [Remix](https://remix.run/) (React) + Vite
-- **Styling**: Tailwind CSS + Lucide React
-- **Database**: SQLite (via Prisma)
-- **State Management**: Server-side Loaders/Actions + Client-side Fetchers
-- **Automation**: Playwright (Social Media Publishing)
-- **Orchestration**: Custom `TaskCoordinator` using EventEmitters for real-time progress.
-
-### AI Services (`apps/ai-services`)
-- **Runtime**: Python 3.12+ managed by `uv`
-- **API Framework**: FastAPI
-- **LLM Service**: OpenAI SDK compatible (defaulting to Ollama)
-- **TTS Service**: 
-    - Edge-TTS for fast preview/synthesis.
-    - Boto3 for S3-compatible object storage integration (RustFS).
-
-### Infrastructure
-- **Storage**: RustFS (S3-compatible) for hosting images, audio, and final videos.
-- **Environment**: Centralized `.env` in the root directory.
-
-## 🚀 Getting Started
-
-### Prerequisites
-- Node.js (v20+)
-- Python (3.12+) with [uv](https://github.com/astral-sh/uv)
-- FFmpeg installed in system PATH
-
-### Installation
-1. Clone the repository.
-2. Install frontend dependencies:
+1. 启动所有后端服务与前端：
    ```bash
-   cd apps/syntha-app && npm install
-   ```
-3. Initialize the database:
-   ```bash
-   npx prisma db push
+   ./dev.sh up
    ```
 
-### Development
-Use the unified startup script in the root directory to launch all services (Frontend + LLM + TTS) with **hot-reload** enabled for Python:
+2. 访问前端：`http://localhost:8102`
+
+## ⚠️ 关键架构约束 (必读)
+
+### 1. 数据库唯一性
+- **唯一数据源**：项目根目录下的 `dev.db` 是整个系统的唯一数据库文件。
+- **严禁使用其他路径**：任何子目录（如 `apps/syntha-app/prisma/dev.db`）下的数据库文件均为误生成，应立即删除。
+- **环境配置**：`.env` 文件中的 `DATABASE_URL` 必须指向根目录数据库。在执行 Prisma 指令时，务必注意当前工作目录。
+
+### 2. 服务端口分配
+- **TTS Service**: 8100
+- **LLM Service**: 8101
+- **Media (BGM) Service**: 8104
+- **Frontend App**: 8102
+
+## 🛠 开发维护
+
+### 数据库迁移
+如果你修改了 `schema.prisma`，请在 `apps/syntha-app` 目录下执行：
 ```bash
-./dev.sh up
+# 确保 DATABASE_URL 指向正确的位置
+export DATABASE_URL="file:../../../dev.db"
+npx prisma db push
 ```
-Services will be available at:
-- **Frontend**: http://localhost:8102
-- **LLM API**: http://127.0.0.1:8101
-- **TTS API**: http://127.0.0.1:8100
 
-## ⚙️ Configuration
-The system can be configured via the **System_Core** settings page in the UI or by editing the root `.env` file:
-- `COMFYUI_API`: ComfyUI endpoint (Default: `http://127.0.0.1:8200`)
-- `EDGE_TTS_API`: TTS service endpoint (Default: `http://127.0.0.1:8100`)
-- `LLM_API`: LLM optimizer endpoint (Default: `http://127.0.0.1:8101`)
-- `RUSTFS_ENDPOINT`: Object storage endpoint
-
-## 📂 Repository Structure
-- `apps/syntha-app`: Remix application & business logic.
-- `apps/ai-services/llm-service`: FastAPI wrapper for script optimization.
-- `apps/ai-services/edge-tts-api`: FastAPI wrapper for voice synthesis & storage management.
-- `.env`: Central configuration (Do not commit sensitive keys).
-- `dev.sh`: Process manager for local development.
-
-## 📝 Recent Updates
-- Transitioned from local file system storage to **S3/RustFS Object Storage**.
-- Implemented **dynamic configuration** storage in SQLite.
-- Added **AI-powered optimization** for captions and image prompts.
+### 增加音色或 BGM 
+- 音色信息存储在 `Vocal` 表。
+- 背景音乐由 MiniMax 异步生成并记录在 `Bgm` 表。

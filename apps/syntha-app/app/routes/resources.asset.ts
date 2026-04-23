@@ -23,18 +23,23 @@ export async function loader({ request }: LoaderFunctionArgs) {
         }
       });
 
+      // 智能探测 MIME 类型，防止 S3 返回 octet-stream 导致时长显示 0s
+      const ext = path.extname(new URL(filePath).pathname).toLowerCase();
+      const mimeMap: Record<string, string> = {
+        ".mp4": "video/mp4",
+        ".mp3": "audio/mpeg",
+        ".wav": "audio/wav",
+        ".png": "image/png",
+        ".jpg": "image/jpeg"
+      };
+      
       const headers = new Headers();
-      headers.set("Content-Type", response.headers["content-type"]);
+      // 优先使用我们根据后缀判断的类型，如果没有则回退到响应头
+      headers.set("Content-Type", mimeMap[ext] || response.headers["content-type"] || "application/octet-stream");
+      
       if (response.headers["content-length"]) headers.set("Content-Length", response.headers["content-length"]);
       if (response.headers["content-range"]) headers.set("Content-Range", response.headers["content-range"]);
-      if (response.headers["accept-ranges"]) headers.set("Accept-Ranges", response.headers["accept-ranges"]);
-      
-      // If used as a download link
-      const isDownload = url.searchParams.has("download");
-      if (isDownload) {
-        const filename = filePath.split("/").pop() || "asset";
-        headers.set("Content-Disposition", `attachment; filename="${filename}"`);
-      }
+      headers.set("Accept-Ranges", "bytes"); // 强制开启 Range 支持
 
       return new Response(response.data as any, {
         status: response.status,
@@ -56,13 +61,26 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const range = request.headers.get("range");
 
   const ext = path.extname(filePath).toLowerCase();
-  const contentType = ext === ".mp4" ? "video/mp4" : ext === ".png" ? "image/png" : "application/octet-stream";
+  const mimeMap: Record<string, string> = {
+    ".mp4": "video/mp4",
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg"
+  };
+  const contentType = mimeMap[ext] || "application/octet-stream";
 
-  // 支持视频流拖拽 (Range Request)
+  // 统一支持流式 Range Request
   if (range) {
     const parts = range.replace(/bytes=/, "").split("-");
     const start = parseInt(parts[0], 10);
     const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+    
+    if (start >= fileSize) {
+      return new Response("Requested range not satisfiable", { status: 416 });
+    }
+
     const chunksize = end - start + 1;
     const file = fs.createReadStream(filePath, { start, end });
     
@@ -82,6 +100,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
     headers: {
       "Content-Length": fileSize.toString(),
       "Content-Type": contentType,
+      "Accept-Ranges": "bytes",
     },
   });
 }

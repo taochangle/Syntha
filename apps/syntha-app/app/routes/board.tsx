@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { json, type ActionFunctionArgs } from "@remix-run/node";
 import { useLoaderData, useFetcher } from "@remix-run/react";
 import { 
@@ -17,7 +17,10 @@ import {
   Mic,
   Video,
   RefreshCw,
-  Copy
+  Copy,
+  Music,
+  Play,
+  Pause
 } from "lucide-react";
 import { cn } from "~/utils/ui";
 import { prisma } from "~/services/db.server";
@@ -25,8 +28,9 @@ import { useTranslation } from "react-i18next";
 import { TaskCoordinator } from "~/services/coordinator.server";
 
 const STAGES = [
+  { id: "BGM_GEN", label: "MiniMax 音乐生成", idle: "等待风格化配乐调度", done: "专属背景音乐已入库" },
   { id: "IMAGE_GEN", label: "ComfyUI 图像生成", idle: "等待分配图像生成节点", done: "视觉序列生成成功并已持久化" },
-  { id: "AUDIO_GEN", label: "Edge-TTS 语音合成", idle: "等待配音引擎调度", done: "全云端配音流合成完毕" },
+  { id: "AUDIO_GEN", label: "Edge-TTS 语音合成", idle: "等待配音引擎调度", done: "配音文案已转化为语音流" },
   { id: "VIDEO_SYNTH", label: "FFmpeg 视频合成", idle: "等待执行渲染对齐", done: "高清视频作品已渲染就绪" },
   { id: "COMPLETED", label: "流水线任务成功", idle: "任务流程圆满结束", done: "资产已在分发中心可见" },
 ];
@@ -35,7 +39,7 @@ export async function loader() {
   const tasks = await prisma.task.findMany({ 
     orderBy: { createdAt: "desc" }, 
     take: 15,
-    include: { assets: true }
+    include: { assets: true, bgm: true }
   });
   return json({ tasks });
 }
@@ -89,6 +93,22 @@ export default function Board() {
   const [retryMenuId, setRetryMenuId] = useState<string | null>(null);
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [previewGroup, setPreviewGroup] = useState<string[]>([]);
+  const [playingVoice, setPlayingVoice] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  const togglePreview = (vId: string, type: 'voice' | 'bgm' = 'voice') => {
+    const path = type === 'voice' ? `/resources/voice?path=${encodeURIComponent(vId)}&type=edge` : `/resources/asset?path=${encodeURIComponent(vId)}`;
+    if (playingVoice === vId) {
+      audioRef.current?.pause();
+      setPlayingVoice(null);
+    } else {
+      setPlayingVoice(vId);
+      if (audioRef.current) {
+        audioRef.current.src = path;
+        audioRef.current.play();
+      }
+    }
+  };
 
   // 键盘支持
   useEffect(() => {
@@ -123,7 +143,13 @@ export default function Board() {
              const existingAssets = t.assets || [];
              const existingAssetIds = new Set(existingAssets.map((a:any) => a.id));
              const newAssets = (update.assets || []).filter((na:any) => !existingAssetIds.has(na.id));
-             return { ...t, ...update, assets: [...existingAssets, ...newAssets] };
+             
+             return { 
+               ...t, 
+               ...update, 
+               assets: [...existingAssets, ...newAssets],
+               bgm: update.bgm || t.bgm // 如果 update 中带了新生成的 bgm，则更新
+             };
            }
            return t;
         }));
@@ -183,8 +209,8 @@ export default function Board() {
                     <div className="absolute right-0 top-full mt-3 w-56 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-2 animate-in slide-in-from-top-2 duration-200 z-[100]">
                        <div className="px-3 py-2 mb-1 border-b border-slate-100 dark:border-white/5"><p className="text-[9px] font-black text-slate-400 uppercase tracking-tighter">Manual_Stage_Override</p></div>
                        <button onClick={() => handleClone(task.id)} className="w-full flex items-center gap-3 p-3 hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl text-left"><Copy className="w-4 h-4 text-purple-500" /><div><p className="text-[10px] font-black uppercase">Clone Task</p></div></button>
-                       <button onClick={() => handleRetry(task.id, "IMAGE_GEN")} className="w-full flex items-center gap-3 p-3 hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl text-left border-t border-slate-100 dark:border-white/5"><RefreshCw className="w-4 h-4 text-blue-500" /><div><p className="text-[10px] font-black uppercase">Run: Image_Gen</p></div></button>
-                       <button onClick={() => handleRetry(task.id, "AUDIO_GEN")} className="w-full flex items-center gap-3 p-3 hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl text-left border-t border-slate-100 dark:border-white/5"><Mic className="w-4 h-4 text-orange-500" /><div><p className="text-[10px] font-black uppercase">Run: Audio_Gen</p></div></button>
+                       <button onClick={() => handleRetry(task.id, "BGM_GEN")} className="w-full flex items-center gap-3 p-3 hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl text-left border-t border-slate-100 dark:border-white/5"><Music className="w-4 h-4 text-pink-500" /><div><p className="text-[10px] font-black uppercase">Run: Bgm_Gen</p></div></button>
+                       <button onClick={() => handleRetry(task.id, "IMAGE_GEN")} className="w-full flex items-center gap-3 p-3 hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl text-left border-t border-slate-100 dark:border-white/5"><RefreshCw className="w-4 h-4 text-blue-500" /><div><p className="text-[10px] font-black uppercase">Run: Image_Gen</p></div></button>                       <button onClick={() => handleRetry(task.id, "AUDIO_GEN")} className="w-full flex items-center gap-3 p-3 hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl text-left border-t border-slate-100 dark:border-white/5"><Mic className="w-4 h-4 text-orange-500" /><div><p className="text-[10px] font-black uppercase">Run: Audio_Gen</p></div></button>
                        <button onClick={() => handleRetry(task.id, "VIDEO_SYNTH")} className="w-full flex items-center gap-3 p-3 hover:bg-slate-100 dark:hover:bg-white/5 rounded-xl text-left border-t border-slate-100 dark:border-white/5"><Video className="w-4 h-4 text-emerald-500" /><div><p className="text-[10px] font-black uppercase">Run: Video_Synth</p></div></button>
                     </div>
                   )}
@@ -257,12 +283,33 @@ export default function Board() {
                         // 容错逻辑：根据进度百分比推断失败阶段
                         if (task.progress >= 70) effectiveStatus = "VIDEO_SYNTH";
                         else if (task.progress >= 40) effectiveStatus = "AUDIO_GEN";
-                        else effectiveStatus = "IMAGE_GEN";
+                        else if (task.progress >= 5) effectiveStatus = "IMAGE_GEN";
+                        else effectiveStatus = "BGM_GEN";
                       }
                     }
 
+                    // 阶段产物预览逻辑 (增加空值保护)
+                    const assets = task.assets || [];
+                    const imageAssets = assets.filter((a:any) => a.type.startsWith("IMAGE")).sort((a:any, b:any) => a.type.localeCompare(b.type));
+                    const audioAsset = assets.find((a:any) => a.type === "AUDIO");
+                    const videoAsset = assets.find((a:any) => a.type === "VIDEO");
+
                     const currentStageIdx = STAGES.findIndex(s => s.id === effectiveStatus);
-                    const isCompleted = task.status === "COMPLETED" || currentStageIdx > idx;
+                    
+                    // 核心逻辑改进：不仅看 currentStageIdx，还要看资产是否存在
+                    const hasImages = imageAssets.length > 0;
+                    const hasAudio = !!audioAsset;
+                    const hasVideo = !!videoAsset;
+                    const hasBgm = !!task.bgm;
+
+                    let isCompleted = task.status === "COMPLETED";
+                    if (!isCompleted) {
+                      if (stage.id === "BGM_GEN") isCompleted = hasBgm || currentStageIdx > idx;
+                      else if (stage.id === "IMAGE_GEN") isCompleted = hasImages || currentStageIdx > idx;
+                      else if (stage.id === "AUDIO_GEN") isCompleted = hasAudio || currentStageIdx > idx;
+                      else if (stage.id === "VIDEO_SYNTH") isCompleted = hasVideo || currentStageIdx > idx;
+                    }
+
                     const isCurrent = effectiveStatus === stage.id || (task.status === "PENDING" && idx === 0);
                     const isFailedStage = task.status === "FAILED" && effectiveStatus === stage.id;
                     
@@ -274,13 +321,21 @@ export default function Board() {
                       displayDesc = task.message || stage.idle;
                     }
                     
+                    // 修正：只有当“当前阶段”与“报错阶段”完全一致时，才显示错误文案
+                    if (isFailedStage && task.errorMessage?.startsWith("ERROR|")) {
+                      const parts = task.errorMessage.split("|");
+                      const errorStage = parts[1];
+                      const errorMsg = parts[2];
+                      
+                      if (errorStage === stage.id) {
+                         displayDesc = errorMsg || "Unknown Node Fault";
+                      }
+                    }
+
                     // 如果是正在运行的阶段且没有实时 message，尝试从持久化中恢复
                     if (isCurrent && !task.message && task.errorMessage?.startsWith("STATUS|")) {
                       const parts = task.errorMessage.split("|");
                       displayDesc = parts[1];
-                    } else if (isFailedStage && task.errorMessage?.startsWith("ERROR|")) {
-                      // 失败阶段显示具体错误
-                      displayDesc = task.errorMessage.split("|")[2] || "Unknown Node Fault";
                     }
 
                     let displaySubProgress = isCurrent ? task.subProgress : undefined;
@@ -291,18 +346,39 @@ export default function Board() {
 
                     const showProgressBar = isCurrent && !isFailedStage && displaySubProgress !== undefined && !isNaN(displaySubProgress) && task.status !== "COMPLETED";
 
-                    // 阶段产物预览逻辑 (增加空值保护)
-                    const assets = task.assets || [];
-                    const imageAssets = assets.filter((a:any) => a.type.startsWith("IMAGE")).sort((a:any, b:any) => a.type.localeCompare(b.type));
-                    const audioAsset = assets.find((a:any) => a.type === "AUDIO");
+                    // BGM 预览逻辑：直接使用 task.bgm，它已通过 loader 和 SSE 更新同步
+                    const bgmAsset = (stage.id === "BGM_GEN") ? task.bgm : null;
+                    const isBgmMissing = stage.id === "BGM_GEN" && !bgmAsset && isCompleted;
 
                     return (
                       <div key={stage.id} className="flex gap-8 group">
                         <div className="relative z-10"><div className={cn("w-10 h-10 rounded-2xl flex items-center justify-center transition-all duration-700 border-2 shadow-lg", isCompleted ? "bg-emerald-500 border-emerald-400 text-white rotate-[360deg] shadow-emerald-500/20 scale-110" : isCurrent ? (isFailedStage ? "bg-red-500 border-red-400 text-white" : "bg-blue-600 border-blue-400 text-white animate-pulse shadow-blue-500/30 scale-110") : "bg-slate-50 dark:bg-black/20 border-slate-200 dark:border-white/5 text-slate-400")}>{isCompleted ? <CheckCircle2 className="w-5 h-5" /> : isCurrent ? (isFailedStage ? <X className="w-5 h-5" /> : <Loader2 className="w-5 h-5 animate-spin" />) : <Circle className="w-4 h-4 fill-current opacity-20" />}</div></div>
                         <div className="flex-1 pt-1 space-y-3">
                           <h4 className={cn("font-black text-[10px] uppercase tracking-[0.2em] transition-colors", isCompleted ? "text-emerald-500" : isCurrent ? (isFailedStage ? "text-red-500" : "text-blue-500") : "text-slate-500")}>{stage.label}</h4>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium leading-relaxed max-w-sm italic">{displayDesc}</p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium leading-relaxed max-w-sm italic">
+                            {isBgmMissing ? "BGM_DATA_NOT_FOUND (Try Retry_BGM)" : displayDesc}
+                          </p>
                           
+                          {/* BGM 预览区域 */}
+                          {stage.id === "BGM_GEN" && bgmAsset && (isCompleted || isCurrent) && (
+                            <div className="mt-4 animate-in fade-in slide-in-from-top-2 duration-500">
+                               <audio 
+                                 src={`/resources/asset?path=${encodeURIComponent(bgmAsset.filePath)}`} 
+                                 controls 
+                                 className="h-8 w-full max-w-[240px] opacity-80 hover:opacity-100 transition-all rounded-lg bg-pink-500/10" 
+                               />
+                               <div className="mt-2 px-1 flex justify-between items-center max-w-[240px]">
+                                  <div className="flex items-center gap-1.5">
+                                     <div className="w-1.5 h-1.5 rounded-full bg-pink-500 animate-pulse" />
+                                     <span className="text-[9px] font-black text-slate-600 dark:text-pink-400 uppercase tracking-tighter">{bgmAsset.name || 'AI_COMPOSER'}</span>
+                                  </div>
+                                  <span className="text-[9px] font-mono font-bold text-slate-400 bg-slate-100 dark:bg-white/5 px-1.5 py-0.5 rounded-md">
+                                     {bgmAsset.duration ? `${bgmAsset.duration}S` : 'RAW_BUF'}
+                                  </span>
+                               </div>
+                            </div>
+                          )}
+
                           {/* 图片预览区域 */}
                           {stage.id === "IMAGE_GEN" && imageAssets.length > 0 && (isCompleted || isCurrent) && (
                             <div className="flex flex-wrap gap-2 mt-4 animate-in fade-in zoom-in-95 duration-500">

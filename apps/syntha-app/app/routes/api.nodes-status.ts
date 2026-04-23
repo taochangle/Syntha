@@ -8,26 +8,28 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const status = {
     comfy: false,
     tts: false,
+    media: false,
   };
 
   if (config?.comfyUrl) {
     try {
-      // 后端请求后端，无视 CORS
       await axios.get(`${config.comfyUrl.replace(/\/$/, "")}/system_stats`, { timeout: 2000 });
       status.comfy = true;
-    } catch (e) {
-      status.comfy = false;
-    }
+    } catch (e) {}
   }
 
   if (config?.ttsUrl) {
     try {
       await axios.get(config.ttsUrl.replace(/\/$/, ""), { timeout: 2000 });
       status.tts = true;
-    } catch (e) {
-      status.tts = false;
-    }
+    } catch (e) {}
   }
+
+  try {
+    const mediaUrl = config?.llmUrl?.replace(":8101", ":8104") || "http://127.0.0.1:8104";
+    await axios.get(`${mediaUrl}/health`, { timeout: 2000 });
+    status.media = true;
+  } catch (e) {}
 
   return json(status);
 }

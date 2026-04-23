@@ -4,7 +4,7 @@ generator client {
 
 datasource db {
   provider = "sqlite"
-  url      = env("DATABASE_URL")
+  url      = "file:../../../dev.db"
 }
 
 model Task {
@@ -20,6 +20,8 @@ model Task {
   progress        Int      @default(0)         
   errorMessage    String?
   bgmId           String?
+  bgmPrompt       String?  // 用于异步生成的 BGM 提示词
+  bgmModel        String   @default("music-01") // music-01, music-2.6
   bgm             Bgm?     @relation(fields: [bgmId], references: [id])
   assets          Asset[]
   publishRecords  PublishRecord[]

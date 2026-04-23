@@ -64,6 +64,7 @@ export class RustFSStorage {
     const ext = path.extname(filePath).toLowerCase();
     const mimeMap: Record<string, string> = {
       ".mp4": "video/mp4",
+      ".mp3": "audio/mpeg",
       ".png": "image/png",
       ".wav": "audio/wav",
       ".jpg": "image/jpeg",
